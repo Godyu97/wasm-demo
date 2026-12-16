@@ -498,3 +498,27 @@ figcaption,
     flex-direction: column;
   }
 }
+.top nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #647371;
+  font-weight: 550;
+  font-size: 16px;
+  white-space: nowrap;
+}
+.top nav a:hover {
+  color: var(--green);
+}
+@media (max-width: 780px) {
+  .top nav {
+    gap: 12px;
+  }
+  .top nav button,
+  .top nav a {
+    font-size: 14px;
+    padding-inline: 0;
+    gap: 5px;
+    white-space: nowrap;
+  }
+}

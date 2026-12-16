@@ -1,6 +1,14 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export class Arena {
+    free(): void;
+    [Symbol.dispose](): void;
+    constructor();
+    population(n: number): void;
+    tick(dt: number, dx: number, dz: number, actions: number, heading: number): Float32Array;
+}
+
 export class PhysicsWorld {
     free(): void;
     [Symbol.dispose](): void;
@@ -20,7 +28,11 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_arena_free: (a: number, b: number) => void;
     readonly __wbg_physicsworld_free: (a: number, b: number) => void;
+    readonly arena_new: () => number;
+    readonly arena_population: (a: number, b: number) => void;
+    readonly arena_tick: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
     readonly compress_image: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly physicsworld_add_box: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
     readonly physicsworld_add_sphere: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -31,8 +43,8 @@ export interface InitOutput {
     readonly physicsworld_set_gravity: (a: number, b: number) => void;
     readonly physicsworld_step: (a: number, b: number) => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }

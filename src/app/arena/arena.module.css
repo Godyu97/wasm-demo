@@ -1,0 +1,391 @@
+.arena {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  color: #fff7e2;
+  background: #101025;
+  user-select: none;
+  touch-action: none;
+  --gold: #ffdc96;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.screen,
+.shade,
+.overlay {
+  position: absolute;
+  inset: 0;
+}
+.screen {
+  cursor: crosshair;
+}
+.shade {
+  pointer-events: none;
+  background:
+    linear-gradient(#100c2e99, transparent 24%, transparent 66%, #0b081ec9),
+    radial-gradient(ellipse, transparent 55%, #17132b66);
+}
+.shade[data-hurt="true"] {
+  box-shadow: inset 0 0 100px #ff174c99;
+}
+.tools,
+.tools a,
+.tools button,
+.score b,
+.health,
+.skills,
+.overlay button,
+.metrics div,
+.metrics label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tools,
+.health,
+.score,
+.metrics,
+.skills,
+.tips,
+.pad,
+.hint {
+  position: absolute;
+}
+.tools {
+  left: 3%;
+  top: 24px;
+}
+.tools a,
+.tools button,
+.metrics,
+.overlay button {
+  background: #14112dba;
+  border: 1px solid #f4d69d66;
+  backdrop-filter: blur(8px);
+  border-radius: 8px;
+}
+.tools a,
+.tools button {
+  height: 36px;
+  padding: 0 9px;
+}
+.tools a {
+  padding-right: 15px;
+  font-weight: 600;
+}
+.tools button:hover,
+.tools a:hover,
+.overlay button:hover {
+  background: #54426e;
+}
+.score,
+.health,
+.tips,
+.hint,
+.skills {
+  text-shadow: 0 1px 5px #100b2c;
+}
+.health {
+  left: 3%;
+  top: 90px;
+  gap: 18px;
+  padding-left: 8px;
+}
+.health > span,
+.skills span {
+  display: grid;
+  place-items: center;
+  color: var(--gold);
+  background: linear-gradient(145deg, #94264a, #330f31);
+  border: 2px solid var(--gold);
+  box-shadow:
+    0 0 0 3px #1b1325bb,
+    0 0 0 4px #fbd88a77;
+  transform: rotate(45deg);
+  width: 42px;
+  height: 42px;
+}
+.health svg,
+.skills svg {
+  transform: rotate(-45deg);
+  width: 25px;
+  height: 25px;
+}
+.health > div {
+  width: clamp(145px, 16vw, 260px);
+}
+.health b {
+  letter-spacing: 2px;
+  font-size: 16px;
+}
+.health em {
+  float: right;
+  font: 13px/24px monospace;
+}
+.health > div > div {
+  height: 11px;
+  border: 1px solid #f8d496;
+  background: #200d2a;
+  transform: skew(-20deg);
+  margin-top: 5px;
+  padding: 1px;
+}
+.health i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #d11e53, #ff7267);
+  transition: width 0.15s;
+}
+.score {
+  top: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+.score small {
+  letter-spacing: 4px;
+  color: var(--gold);
+  font: 600 15px serif;
+}
+.score b {
+  font: bold 34px Georgia;
+  justify-content: center;
+  margin: 6px;
+}
+.score strong {
+  color: var(--gold);
+  font-size: 22px;
+  font-style: italic;
+}
+.metrics {
+  top: 24px;
+  right: 3%;
+  padding: 12px 16px;
+  color: #d0c9ec;
+  font: 13px monospace;
+}
+.metrics b {
+  color: #83ffe1;
+  font-size: 16px;
+}
+.metrics span {
+  margin-left: 10px;
+}
+.metrics label {
+  margin-top: 9px;
+  justify-content: end;
+}
+.metrics select {
+  color: white;
+  background: #322a4a;
+  border: 1px solid #9582a8;
+  border-radius: 5px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+.tips {
+  left: 3%;
+  bottom: 5%;
+  line-height: 2.4;
+}
+.arena kbd {
+  font: 12px monospace;
+  border: 1px solid #fff5cc70;
+  background: #120b27aa;
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.skills {
+  right: 4%;
+  bottom: 5%;
+  gap: clamp(15px, 2.2vw, 40px);
+}
+.skills button {
+  flex-direction: column;
+  gap: 18px;
+  min-width: 65px;
+  touch-action: none;
+}
+.skills span {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  background: linear-gradient(130deg, #343771, #161536);
+}
+.skills button:nth-child(2) span {
+  background: linear-gradient(130deg, #328695, #121e40);
+}
+.skills button:nth-child(3) span {
+  background: linear-gradient(130deg, #8754c0, #2e1045);
+}
+.skills button:last-child span {
+  background: linear-gradient(130deg, #fa5649, #63043a);
+  box-shadow:
+    0 0 0 4px #241126,
+    0 0 24px #ff7547bb;
+}
+.skills span[data-cooling="true"] {
+  transform: none;
+  background: #171129ed !important;
+  border-radius: 50%;
+  border-color: #aa9cbc;
+  box-shadow: none !important;
+}
+.skills button:active span,
+.skills button:hover span {
+  filter: brightness(1.5);
+}
+.hint {
+  bottom: 14%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 46px;
+  letter-spacing: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #140e2bda 25% 75%,
+    transparent
+  );
+  white-space: nowrap;
+  pointer-events: none;
+}
+.overlay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: #110e27c9;
+  backdrop-filter: blur(8px);
+}
+.overlay > svg {
+  color: var(--gold);
+  width: 42px;
+  height: 42px;
+}
+.overlay button {
+  padding: 12px 34px;
+  font-size: 16px;
+}
+.overlay a {
+  color: var(--gold);
+}
+.pad {
+  display: none;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .tips {
+    display: none;
+  }
+  .pad {
+    display: grid;
+    place-items: center;
+    bottom: 6%;
+    left: 5%;
+    background: #19113388;
+    border: 1px solid #ffefcd88;
+    border-radius: 50%;
+    width: 98px;
+    height: 98px;
+    touch-action: none;
+  }
+  .pad:after {
+    content: "";
+    transform: translate(var(--x, 0), var(--y, 0));
+    width: 40px;
+    height: 40px;
+    background: #fff5da99;
+    border-radius: 50%;
+  }
+  .skills {
+    gap: 13px;
+    bottom: 6%;
+  }
+  .skills button {
+    min-width: 39px;
+    font-size: 12px;
+    gap: 12px;
+  }
+  .skills span {
+    width: 38px;
+    height: 38px;
+    border-radius: 7px;
+  }
+  .skills svg {
+    width: 20px;
+    height: 20px;
+  }
+  .skills kbd {
+    display: none;
+  }
+  .hint {
+    bottom: 18%;
+  }
+}
+@media (max-width: 760px) {
+  .tools {
+    top: 10px;
+    gap: 5px;
+  }
+  .tools a,
+  .tools button {
+    padding: 5px;
+    height: 30px;
+    font-size: 12px;
+  }
+  .metrics {
+    top: 10px;
+    padding: 5px;
+    font-size: 10px;
+  }
+  .metrics b {
+    font-size: 11px;
+  }
+  .metrics div {
+    gap: 4px;
+  }
+  .metrics label {
+    margin-top: 3px;
+  }
+  .health {
+    top: 55px;
+    gap: 10px;
+  }
+  .health > span {
+    width: 25px;
+    height: 25px;
+  }
+  .health svg {
+    width: 17px;
+  }
+  .health > div {
+    width: 120px;
+  }
+  .health b,
+  .health em {
+    font-size: 11px;
+  }
+  .health > div > div {
+    margin-top: 1px;
+    height: 8px;
+  }
+  .score small {
+    display: none;
+  }
+  .score {
+    top: 8px;
+  }
+  .score b {
+    font-size: 21px;
+  }
+  .score strong {
+    font-size: 15px;
+  }
+}
+@media (max-width: 540px) {
+  .score {
+    top: 96px;
+  }
+}

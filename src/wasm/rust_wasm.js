@@ -1,5 +1,45 @@
 /* @ts-self-types="./rust_wasm.d.ts" */
 
+export class Arena {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        ArenaFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_arena_free(ptr, 0);
+    }
+    constructor() {
+        const ret = wasm.arena_new();
+        this.__wbg_ptr = ret;
+        ArenaFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {number} n
+     */
+    population(n) {
+        wasm.arena_population(this.__wbg_ptr, n);
+    }
+    /**
+     * @param {number} dt
+     * @param {number} dx
+     * @param {number} dz
+     * @param {number} actions
+     * @param {number} heading
+     * @returns {Float32Array}
+     */
+    tick(dt, dx, dz, actions, heading) {
+        const ret = wasm.arena_tick(this.__wbg_ptr, dt, dx, dz, actions, heading);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+}
+if (Symbol.dispose) Arena.prototype[Symbol.dispose] = Arena.prototype.free;
+
 export class PhysicsWorld {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -122,6 +162,9 @@ function __wbg_get_imports() {
     };
 }
 
+const ArenaFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_arena_free(ptr, 1));
 const PhysicsWorldFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_physicsworld_free(ptr, 1));

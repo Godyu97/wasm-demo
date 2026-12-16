@@ -1,7 +1,8 @@
 "use client";
 import { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
-import { Box, Image as ImageIcon, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { Gamepad2, Box, Image as ImageIcon, ShieldCheck } from "lucide-react";
 import ImageCompressor from "@/components/ImageCompressor";
 import { loadWasm } from "@/lib/wasm";
 const PhysicsDemo = dynamic(() => import("@/components/PhysicsDemo"), {
@@ -36,6 +37,10 @@ export default function Home() {
               <Box />
               3D 物理
             </button>
+            <Link href="/arena">
+              <Gamepad2 />
+              魔法战场
+            </Link>
           </nav>
           <div className="status" role="status">
             <i className={status === "已就绪" ? "ready" : ""} />
