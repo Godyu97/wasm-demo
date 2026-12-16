@@ -4,14 +4,14 @@ Next.js App Router、TypeScript 和 Tailwind CSS 构建的浏览器端实验室�
 
 ## 快速运行
 
-推荐 Node.js 24 和 npm 11。使用支持 WebAssembly 的现代浏览器，3D 页面还需要 WebGL 2。仓库已提交 `src/wasm/`，只运行前端时可以直接执行以下命令。
+推荐 Node.js 24 和 pnpm 12.14.0。使用支持 WebAssembly 的现代浏览器，3D 页面还需要 WebGL 2。仓库已提交 `src/wasm/`，只运行前端时可以直接执行以下命令。
 
 ```bash
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
-访问 [localhost:3000](http://localhost:3000)。
+开发和生产服务均监听 `0.0.0.0`，默认端口为 3000。本机访问 [localhost:3000](http://localhost:3000)。同一局域网内可通过主机 IP 访问。端口占用时，可用 `pnpm dev --port 3456` 或 `pnpm start --port 3456` 指定其他端口。
 
 ## 重建 Wasm
 
@@ -20,10 +20,10 @@ npm run dev
 ```bash
 rustup target add wasm32-unknown-unknown
 cargo install wasm-pack --locked
-npm run build:wasm
+pnpm run build:wasm
 ```
 
-修改 `rust-wasm/src/` 后重新执行 `npm run build:wasm`。脚本使用 `wasm-pack build rust-wasm --target web --out-dir ../src/wasm`，自动移除生成目录内的 `.gitignore`。请将 Rust 源码和更新后的前端绑定、类型声明及二进制文件一同提交。
+修改 `rust-wasm/src/` 后重新执行 `pnpm run build:wasm`。脚本使用 `wasm-pack build rust-wasm --target web --out-dir ../src/wasm`，自动移除生成目录内的 `.gitignore`。请将 Rust 源码和更新后的前端绑定、类型声明及二进制文件一同提交。
 
 ## 功能
 
@@ -37,11 +37,11 @@ npm run build:wasm
 
 ```bash
 (cd rust-wasm && cargo check && cargo test)
-npm run build:wasm
-npx tsc --noEmit
-npm run lint
-npm run build
-npm start
+pnpm run build:wasm
+pnpm exec tsc --noEmit
+pnpm run lint
+pnpm run build
+pnpm start
 ```
 
 Rust 测试覆盖三种输入格式、等比缩放、JPEG 输出、地面碰撞、位姿顺序、冲量与重置。生产服务默认监听 3000 端口，启动前请停止占用同一端口的开发服务。

@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --hostname 0.0.0.0",
     "build": "next build",
-    "start": "next start",
+    "start": "next start --hostname 0.0.0.0",
     "lint": "eslint",
     "build:wasm": "wasm-pack build rust-wasm --target web --out-dir ../src/wasm && node -e \"require('fs').rmSync('src/wasm/.gitignore',{force:true})\""
   },
@@ -26,5 +26,6 @@
     "eslint-config-next": "16.5.2",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
-  }
+  },
+  "packageManager": "pnpm@12.14.0"
 }
