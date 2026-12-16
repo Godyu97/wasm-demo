@@ -42,3 +42,5 @@ next-env.d.ts
 
 # Rust
 /rust-wasm/target/
+
+/rust-engine/target/

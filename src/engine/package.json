@@ -1,0 +1,16 @@
+{
+  "name": "rust-engine",
+  "type": "module",
+  "description": "Motorush fixed step simulation and shared race state",
+  "version": "0.1.0",
+  "files": [
+    "rust_engine_bg.wasm",
+    "rust_engine.js",
+    "rust_engine.d.ts"
+  ],
+  "main": "rust_engine.js",
+  "types": "rust_engine.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

@@ -1,71 +1,142 @@
-# Wasm Lab
+# MotoRush — Pacific Coast
 
-Next.js App Router、TypeScript 和 Tailwind CSS 构建的浏览器端实验室。三个演示共用一个 Rust WebAssembly 模块。图片处理和物理计算均在本机完成。
+A three-lap browser race on a 2.57 km coastal circuit. The player and seven AI riders enter the first turn at 130 km/h. Hold **W** to start accelerating. Take the inside line, use short bursts of nitro, and time attacks as rivals draw alongside.
 
-## 快速运行
+## Run locally
 
-推荐 Node.js 24 和 pnpm 12.14.0。使用支持 WebAssembly 的现代浏览器，3D 页面还需要 WebGL 2。仓库已提交 `src/wasm/`，只运行前端时可以直接执行以下命令。
+Use a current browser with WebGL 2, WebAssembly and Web Audio. Development was tested with Node 24, stable Rust, the wasm32 target and wasm-pack. Install dependencies once from the repository root.
 
-```bash
-pnpm install --frozen-lockfile
-pnpm run dev
-```
-
-开发和生产服务均监听 `0.0.0.0`，默认端口为 3000。本机访问 [localhost:3000](http://localhost:3000)。同一局域网内可通过主机 IP 访问。端口占用时，可用 `pnpm dev --port 3456` 或 `pnpm start --port 3456` 指定其他端口。
-
-## 重建 Wasm
-
-使用 rustup 管理的稳定版 Rust 和 Cargo。本项目验证环境为 Rust 1.100.1、wasm-pack 0.15.1。首次配置时安装编译目标和 wasm-pack。
-
-```bash
+```sh
+npm install
 rustup target add wasm32-unknown-unknown
 cargo install wasm-pack --locked
-pnpm run build:wasm
 ```
 
-修改 `rust-wasm/src/` 后重新执行 `pnpm run build:wasm`。脚本使用 `wasm-pack build rust-wasm --target web --out-dir ../src/wasm`，自动移除生成目录内的 `.gitignore`。请将 Rust 源码和更新后的前端绑定、类型声明及二进制文件一同提交。
+The repository also includes a pnpm lockfile for reproducible installs with `pnpm install --frozen-lockfile`. Use one package manager for dependency installation.
 
-## 功能
-
-- **图片压缩**　拖放或选择 PNG、JPEG、WebP，调整质量（10–100）和最大宽度（原尺寸、1920 或 1280 像素）。使用 Triangle 滤波等比缩小，避免放大小图。压缩后可以比较预览、文件大小和体积变化，下载 JPEG。耗时仅统计 Wasm 函数调用，排除初始化和读取文件的时间。
-- **图片限制**　Rust 解码前检查 3200 万像素上限。JPEG 输出会丢弃透明通道，部分输入转换后体积可能增加。压缩在浏览器主线程同步执行，处理大图时界面可能短暂停顿。
-- **3D 物理**　拖动视角，滚轮缩放。点击添加立方体或球体，批量掉落每次添加 20 个刚体。尝试在叠塔中心触发爆炸，或将重力拉到零再生成球体。重置清空动态刚体并保留当前重力。左上角显示动态刚体数量和实时 FPS。
-
-## 实现与验证
-
-`src/lib/wasm.ts` 缓存初始化 Promise，客户端在挂载或交互时加载，失败可重试。`src/components/PhysicsDemo.tsx` 通过 Three.js 渲染，以 1/60 秒固定步长推进 Rapier3D，每帧按创建顺序读取一次位姿数组。每个刚体占用七个浮点数，依次为位置和四元数（x, y, z, qx, qy, qz, qw）。切换到图片页会停止动画并释放 3D 资源。
-
-```bash
-(cd rust-wasm && cargo check && cargo test)
-pnpm run build:wasm
-pnpm exec tsc --noEmit
-pnpm run lint
-pnpm run build
-pnpm start
+```sh
+npm run build:wasm && npm run dev
 ```
 
-Rust 测试覆盖三种输入格式、等比缩放、JPEG 输出、地面碰撞、位姿顺序、冲量与重置。生产服务默认监听 3000 端口，启动前请停止占用同一端口的开发服务。
+Open [localhost:3456](http://localhost:3456) or the local URL printed by Next.js. Rebuild the WASM module after changing the Rust sources. The generated bindings and binary are included in `src/engine`, so a frontend-only session can start with `npm run dev`.
 
-## 魔法战场
+## Controls
 
-从首页点击「魔法战场」或打开 [本地游戏页面](http://localhost:3000/arena)。这是原创第三人称无尽战斗演示，三个区域按地图格循环生成。场景加载完毕后移动或施法即可开始，无需剧情或任务。敌人能穿过建筑，角色在地面移动，闪现可越过障碍。
-
-| 操作 | 效果 |
+| Action | Input |
 | --- | --- |
-| WASD、触屏摇杆 | 相对镜头移动 |
-| 拖动场景、左右方向键 | 旋转视角 |
-| 按住左键或 J | 连续攻击最近的敌群 |
-| 空格或左 Shift | 向移动方向闪现，短暂无敌 |
-| E | 近身范围攻击 |
-| Q | 大范围清场 |
-| Esc | 暂停或继续，可在暂停界面重新开始 |
+| Accelerate / brake | W / S or ↑ / ↓ |
+| Steer and lean | A / D or ← / → |
+| Attack left / right | J / L or left / right mouse button |
+| Switch between fist, kick, chain and bat | Q |
+| Hold nitro | K or Shift |
+| Use the equipped pickup | E or Space |
+| Pause or resume | Escape or P |
+| Open controls / toggle sound | H / M |
+| Start or race again | Enter or the on-screen button |
 
-触屏可按住右下角技能按钮。击杀恢复生命，连续 3 秒没有击杀会中断连击。音效默认关闭，通过左上角按钮开启。
+On touchscreens, tap **Start race**, then hold **Gas**. The circular controls support simultaneous steering, throttle and attacks. Tap the weapon and item slots to switch or use them. Sound starts on user interaction.
 
-### 测试 Wasm 负载
+The red bar shows health, amber shows stamina, and blue shows nitro. A crash briefly dismounts the rider before automatic recovery. Attacks cost stamina, which recovers between swings. Shift your weight into corners to counter outward drift. Input follows the local track direction, so you control the line while the bike follows the circuit.
 
-在生产构建中进入战斗，右上角依次切换 50、200、600、1200 四档魔物上限，保持相同视角和操作进行比较。实时数量暂时低于上限是因为被击败的魔物需要等待重生。开战前没有追踪和伤害计算，不适合作为战斗基准。
+| Pickup | Effect |
+| --- | --- |
+| Cyan bolt | A timed boost and extra nitro |
+| Orange drop | An oil slick that reduces traction for the next rival |
+| Purple pulse | An EMP that stuns nearby rivals |
+| Green cross | Repairs damage and briefly shields the rider |
 
-- FPS 是约半秒内的浏览器平均帧率，受分辨率、GPU 和浏览器影响。
-- WASM 显示同一时间窗内每次 Arena.tick 调用的平均毫秒数，含 Rust 更新、空间网格避让、伤害判定和位姿数组传输。它不含 Three.js 绘制时间。浏览器计时精度有限，低负载时读数会波动。
-- Rust 更新全部魔物，Three.js 只将镜头可见的魔物加入实例化绘制。切页时释放 Arena、GPU 资源和音频上下文。
+## Project structure
+
+```text
+.
+├── package.json
+├── pnpm-lock.yaml
+├── pnpm-workspace.yaml
+├── next.config.ts
+├── tsconfig.json
+├── eslint.config.mjs
+├── AGENTS.md
+├── README.md
+├── rust-engine/
+│   ├── Cargo.toml
+│   ├── Cargo.lock
+│   └── src/
+│       ├── lib.rs          Race clock, contacts, ranking and WASM ABI
+│       ├── track.rs        Closed Catmull–Rom circuit, distance and curvature
+│       ├── physics.rs      Steering, suspension pitch, tire slip and nitro
+│       ├── combat.rs       Move timing, directional hitboxes and damage
+│       ├── items.rs        Collectibles, oil and area effects
+│       ├── ai.rs           Passing, avoidance, attacks and pacing
+│       └── tests.rs        Native simulation tests
+├── src/
+│   ├── app/
+│   │   ├── page.tsx        Game entry point and client lifetime
+│   │   ├── layout.tsx
+│   │   ├── globals.css
+│   │   ├── icon.svg
+│   │   ├── lab/            Existing WASM lab at /lab
+│   │   └── arena/          Existing arena at /arena
+│   ├── engine/             wasm-pack web output
+│   │   ├── package.json
+│   │   ├── rust_engine.js
+│   │   ├── rust_engine.d.ts
+│   │   ├── rust_engine_bg.wasm
+│   │   └── rust_engine_bg.wasm.d.ts
+│   ├── game/
+│   │   ├── simulation.ts   Typed memory views and pose interpolation
+│   │   ├── session.ts      Controls and race lifecycle
+│   │   ├── audio.ts        Oscillators, filters, noise and effects
+│   │   ├── Viewport.tsx    React Three Fiber canvas and post-processing
+│   │   ├── Hud.tsx         Menus, loadout and controls
+│   │   ├── instruments.tsx Map, tags, telemetry and gauges
+│   │   ├── game.css        Responsive HUD styling
+│   │   └── render/
+│   │       ├── scene.ts    Chase camera, effects and animation clock
+│   │       ├── geometry.ts Mesh batching and resource disposal
+│   │       ├── horizon.ts  Sky, water and environment lighting
+│   │       ├── coast.ts    Track mesh, cliffs, palms, skyline and barriers
+│   │       ├── finish.ts   Finish gantry and painted checkers
+│   │       ├── asphalt.ts  Road wear, normal and roughness maps
+│   │       ├── motorcycle.ts
+│   │       ├── rider.ts    Helmet and articulated rider
+│   │       └── effects.ts  Particles, pickups and camera effects
+│   ├── components/         Existing lab components
+│   ├── lib/                Existing lab loader
+│   └── wasm/               Existing lab WASM module
+├── tests/wasm.test.mjs
+├── docs/wasm-lab.md
+├── public/                 Existing lab artwork
+└── rust-wasm/              Existing lab Rust crate
+```
+
+## Simulation and rendering
+
+The Rust engine advances in 1/120 s steps. A single call to `Race.advance` supplies elapsed seconds, held inputs and newly pressed inputs. It latches short presses across sub-tick frames, limits catch-up to 250 ms, and returns a fractional tick for interpolation. The game pauses when the page loses focus.
+
+The two alternating snapshots live in WASM linear memory. `state_ptr()` returns a byte offset, `state_size()` counts floats **per snapshot**, and `current()` selects the newest view. Both views remain valid across resets. The client rebinds them if memory grows and releases the Rust instance when the page unmounts.
+
+| Float offsets in each snapshot | Values |
+| --- | --- |
+| 0–7 | Time, position, circuit length, total laps, finish time, pickup count, hit-stop, road half-width |
+| 8–263 | Eight 32-float bike records in player-first order |
+| 264–407 | Thirty-six pickup records with distance, lateral offset, kind and respawn timer |
+| 408–431 | Eight oil records with distance, lateral offset and remaining lifetime |
+
+The bike field order is defined in `Field` in `src/game/simulation.ts` and written by `Race::write_state`. World positions use metres, speeds use metres per second, rotations use XYZW quaternions and timers use seconds. The renderer interpolates positions, slerps rotations, and uses discrete events from the newest snapshot. The road, AI, minimap and camera share the same table of 1,536 samples.
+
+All in-race models, maps, scenery and audio are generated locally. The HUD uses Tailwind, locally bundled Barlow fonts and Lucide icons. The post-processing chain uses ACES filmic tone mapping, multiscale bloom, a vignette, radial speed blur and impact color separation. The canvas adjusts its internal resolution under load. The DOM HUD stays at display resolution.
+
+## Verification
+
+```sh
+npm run test:engine
+npm run build:wasm
+npm run test:wasm
+npm run lint
+npm run build
+npm start
+```
+
+The tests cover fixed-step consistency, short inputs, attack timing, hit-stop, items, recovery, contiguous memory views, unit quaternions and a winning race replay. Frame rate depends on screen resolution, browser refresh rate and GPU. The 120 Hz simulation rate is independent of the display rate.
+
+The previous lab and arena remain available at [the lab](http://localhost:3456/lab) and [the arena](http://localhost:3456/arena). Use `npm run build:lab` to rebuild their separate module. See [WASM lab documentation](docs/wasm-lab.md).

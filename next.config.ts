@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ["fedora.local"],
   devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,

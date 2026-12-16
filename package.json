@@ -3,16 +3,25 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --hostname 0.0.0.0",
+    "dev": "next dev --hostname 127.0.0.1 --port 3456",
     "build": "next build",
-    "start": "next start --hostname 0.0.0.0",
+    "start": "next start --hostname 127.0.0.1 --port 3456",
     "lint": "eslint",
-    "build:wasm": "wasm-pack build rust-wasm --target web --out-dir ../src/wasm && node -e \"require('fs').rmSync('src/wasm/.gitignore',{force:true})\""
+    "build:wasm": "wasm-pack build rust-engine --target web --out-dir ../src/engine --release && node -e \"require('fs').rmSync('src/engine/.gitignore',{force:true})\"",
+    "build:lab": "wasm-pack build rust-wasm --target web --out-dir ../src/wasm && node -e \"require('fs').rmSync('src/wasm/.gitignore',{force:true})\"",
+    "test:engine": "cargo test --manifest-path rust-engine/Cargo.toml",
+    "test:wasm": "node --test tests/wasm.test.mjs"
   },
   "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
     "lucide-react": "^1.92.0",
     "mediabunny": "^1.66.7",
     "next": "16.5.2",
+    "postprocessing": "^6.39.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "^0.187.0"

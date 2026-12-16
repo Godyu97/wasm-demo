@@ -1,0 +1,117 @@
+import { Field as F, HEADER, Signal, Simulation } from "./simulation";
+
+export function drivetrain(speed: number) {
+  const gear = Math.min(6, 1 + Math.floor(speed / 13.7));
+  const rpm = gear === 1 ? 0.105 + speed * 0.062 : 0.51 + ((speed - (gear - 1) * 13.7) / 13.7) * 0.458;
+  return { gear, rpm: Math.min(1, rpm) };
+}
+
+export class Synth {
+  private context = new AudioContext();
+  private master = this.context.createGain();
+  private engine = this.context.createGain();
+  private wind = this.context.createGain();
+  private skid = this.context.createGain();
+  private voices: OscillatorNode[] = [];
+  private noise: AudioBuffer;
+  constructor() {
+    const c = this.context;
+    this.master.gain.value = this.engine.gain.value = this.wind.gain.value = this.skid.gain.value = 0;
+    const compressor = c.createDynamicsCompressor();
+    this.master.connect(compressor).connect(c.destination);
+    const low = c.createBiquadFilter();
+    low.type = "lowpass";
+    low.frequency.value = 870;
+    this.engine.connect(low).connect(this.master);
+    const wave = c.createPeriodicWave(
+      new Float32Array(10),
+      new Float32Array([0, 1, 0.51, 0.27, 0.36, 0.1, 0.18, 0.11, 0.08, 0.025]),
+    );
+    for (let i = 0; i < 3; i++) {
+      const osc = c.createOscillator();
+      osc.setPeriodicWave(wave);
+      osc.connect(this.engine);
+      osc.start();
+      this.voices.push(osc);
+    }
+    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const samples = this.noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    this.loop(this.wind, 640, 0.86);
+    this.loop(this.skid, 1740, 15);
+  }
+  private loop(volume: GainNode, freq: number, q: number) {
+    const c = this.context,
+      source = c.createBufferSource(),
+      filter = c.createBiquadFilter();
+    source.buffer = this.noise;
+    source.loop = true;
+    filter.type = "bandpass";
+    filter.frequency.value = freq;
+    filter.Q.value = q;
+    source.connect(filter).connect(volume).connect(this.master);
+    source.start();
+  }
+  private burst(from: number, to: number, duration: number, volume: number, noise = false) {
+    const c = this.context,
+      t = c.currentTime;
+    const gain = c.createGain();
+    gain.connect(this.master);
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    if (noise) {
+      const source = c.createBufferSource(),
+        filter = c.createBiquadFilter();
+      source.buffer = this.noise;
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(from, t);
+      filter.frequency.exponentialRampToValueAtTime(to, t + duration);
+      source.connect(filter).connect(gain);
+      source.start(t);
+      source.stop(t + duration);
+    } else {
+      const osc = c.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(from, t);
+      osc.frequency.exponentialRampToValueAtTime(to, t + duration);
+      osc.connect(gain);
+      osc.start();
+      osc.stop(t + duration);
+    }
+  }
+  enable(on: boolean) {
+    if (on) void this.context.resume();
+    this.master.gain.setTargetAtTime(on ? 0.58 : 0, this.context.currentTime, 0.035);
+  }
+  update(sim: Simulation) {
+    const s = sim.now,
+      t = this.context.currentTime;
+    const v = sim.value(F.Speed),
+      rpm = drivetrain(v).rpm,
+      boost = s[HEADER + F.Boost];
+    const flags = s[HEADER + F.Events];
+    for (let i = 0; i < 3; i++) {
+      this.voices[i].frequency.setTargetAtTime((37 + rpm * 126) * [0.5, 1, 1.013][i], t, 0.036);
+    }
+    this.engine.gain.setTargetAtTime(0.067 + rpm * 0.057 + boost * 0.034, t, 0.056);
+    this.wind.gain.setTargetAtTime((v / 80) ** 2 * 0.27 + boost * 0.42, t, 0.1);
+    this.skid.gain.setTargetAtTime(sim.value(F.Slip) * 0.67, t, 0.046);
+    if (flags & Signal.Boost) this.burst(320, 4800, 0.68, 0.83, true);
+    if (flags & Signal.Swing) this.burst(1850, 310, 0.23, 0.34, true);
+    if (flags & (Signal.Hit | Signal.Strike | Signal.Wall)) {
+      this.burst(5800, 390, 0.4, 0.8, true);
+      for (const tone of [1080, 1630, 2350]) this.burst(tone, tone * 0.91, 0.29, 0.093);
+      this.burst(140, 26, 0.29, 0.66);
+    }
+    if (flags & Signal.Crash) {
+      this.burst(8300, 125, 1.64, 1, true);
+      this.burst(240, 30, 0.77, 0.8);
+    }
+    if (flags & Signal.Shock) this.burst(2300, 50, 0.86, 0.39);
+    if (flags & (Signal.Collect | Signal.Repair)) this.burst(590, 1240, 0.28, 0.234);
+    if (flags & Signal.Oil) this.burst(2900, 490, 0.62, 0.51, true);
+  }
+  dispose() {
+    void this.context.close();
+  }
+}

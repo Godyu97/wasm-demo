@@ -1,0 +1,310 @@
+mod ai;
+mod combat;
+mod items;
+mod physics;
+mod track;
+
+use combat::*;
+use items::*;
+use physics::{Bike, Input};
+use track::Track;
+use wasm_bindgen::prelude::*;
+
+const DT: f32 = 1. / 120.;
+const N: usize = 8;
+const LAPS: usize = 3;
+const STRIDE: usize = 32;
+const HEADER: usize = 8;
+const SIZE: usize = HEADER + N * STRIDE + BOXES * 4 + N * 3;
+const LEFT: u32 = 1;
+const RIGHT: u32 = 2;
+const GAS: u32 = 4;
+const BRAKE: u32 = 8;
+const NITRO: u32 = 16;
+const JAB_LEFT: u32 = 32;
+const JAB_RIGHT: u32 = 64;
+const SWITCH: u32 = 128;
+const ACTION: u32 = 256;
+
+#[wasm_bindgen]
+pub struct Race {
+    track: Track,
+    bikes: [Bike; N],
+    boxes: [Pickup; BOXES],
+    oil: [Slick; N],
+    ticks: u32,
+    position: usize,
+    freeze: f32,
+    remainder: f64,
+    pending: u32,
+    states: [[f32; SIZE]; 2],
+    current: usize,
+}
+
+impl Default for Race {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl Race {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        let mut r = Self {
+            track: Track::new(),
+            bikes: std::array::from_fn(Bike::grid),
+            boxes: [Pickup::default(); BOXES],
+            oil: [Slick::default(); N],
+            ticks: 0,
+            position: N,
+            freeze: 0.,
+            remainder: 0.,
+            pending: 0,
+            states: [[0.; SIZE]; 2],
+            current: 0,
+        };
+        r.reset();
+        r
+    }
+    pub fn reset(&mut self) {
+        self.bikes = std::array::from_fn(Bike::grid);
+        self.boxes = std::array::from_fn(|i| Pickup {
+            s: 92. + (i / 3) as f32 * self.track.length / (BOXES / 3) as f32,
+            x: (i % 3) as f32 * 4.5 - 4.5,
+            kind: 1 + ((i + i / 6 + 3) % 4) as u8,
+            wait: 0.,
+        });
+        self.oil.fill(Slick::default());
+        self.ticks = 0;
+        self.position = N;
+        self.freeze = 0.;
+        self.remainder = 0.;
+        self.pending = 0;
+        self.write_state();
+        self.write_state();
+    }
+
+    pub fn grid_weapon(&mut self) {
+        if self.ticks == 0 {
+            self.bikes[0].weapon = (self.bikes[0].weapon + 1) % MOVES.len();
+            self.write_state();
+            self.write_state();
+        }
+    }
+    pub fn track_ptr(&self) -> *const f32 {
+        self.track.points.as_ptr().cast()
+    }
+    pub fn track_count(&self) -> usize {
+        self.track.points.len()
+    }
+    pub fn state_ptr(&self) -> *const f32 {
+        self.states.as_ptr().cast()
+    }
+    pub fn state_size(&self) -> usize {
+        SIZE
+    }
+    pub fn current(&self) -> usize {
+        self.current
+    }
+
+    // Inputs are a held mask and a latched rising-edge mask. Even a keypress
+    // shorter than one physics tick survives until the next tick is consumed.
+    pub fn advance(&mut self, seconds: f64, held: u32, pressed: u32) -> f32 {
+        self.pending |= pressed;
+        for b in &mut self.bikes {
+            b.events = 0;
+        }
+        let dt = seconds.clamp(0., 0.25);
+        let frozen = (self.freeze as f64).min(dt);
+        self.freeze = (self.freeze - frozen as f32).max(0.);
+        self.remainder += (dt - frozen) * 120.;
+        while self.remainder >= 1. && self.bikes[0].finish == 0. {
+            self.remainder -= 1.;
+            self.tick(held | self.pending);
+            self.pending = 0;
+            self.write_state();
+            if self.freeze > 0. {
+                let pause = (self.freeze as f64 * 120.).min(self.remainder);
+                self.freeze = (self.freeze - (pause / 120.) as f32).max(0.);
+                self.remainder -= pause;
+            }
+        }
+        // Events describe this presentation frame, including sub-tick frames.
+        for i in 0..N {
+            self.states[self.current][HEADER + i * STRIDE + 24] = self.bikes[i].events as f32;
+        }
+        self.remainder.min(1.) as f32
+    }
+}
+
+impl Race {
+    fn tick(&mut self, keys: u32) {
+        self.ticks += 1;
+        let time = self.ticks as f32 * DT;
+        let old = self.bikes;
+        for i in 0..N {
+            let ai = if i == 0 {
+                None
+            } else {
+                Some(ai::pilot(i, &old, &self.track, &self.oil, time))
+            };
+            if ai.as_ref().map_or(keys & ACTION != 0, |a| a.use_item) {
+                self.deploy(i);
+            }
+            let b = &mut self.bikes[i];
+            let input = if let Some(a) = ai {
+                if a.attack != 0. {
+                    b.attack(a.attack);
+                    b.ai_wait = 1.4 + (i % 3) as f32 * 0.5;
+                }
+                a.drive
+            } else {
+                if keys & SWITCH != 0 && b.attack_side == 0. {
+                    b.weapon = (b.weapon + 1) % 4;
+                }
+                if keys & (JAB_LEFT | JAB_RIGHT) != 0 {
+                    b.attack(if keys & JAB_LEFT != 0 { -1. } else { 1. });
+                }
+                let held = |bit| if keys & bit != 0 { 1. } else { 0. };
+                Input {
+                    steer: held(RIGHT) - held(LEFT),
+                    gas: held(GAS) * (1. - held(BRAKE)),
+                    brake: held(BRAKE),
+                    boost: keys & NITRO != 0,
+                }
+            };
+            b.fight();
+            b.integrate(&self.track, input, time);
+            if b.s >= self.track.length * LAPS as f32 && b.finish == 0. {
+                b.finish = time;
+            }
+        }
+        self.contacts();
+        self.pickups();
+        let player = self.bikes[0];
+        self.position = 1 + self.bikes[1..]
+            .iter()
+            .filter(|b| b.finish > 0. || b.s > player.s)
+            .count();
+    }
+
+    fn contacts(&mut self) {
+        for i in 0..N {
+            if self.bikes[i].crash > 0. {
+                continue;
+            }
+            for j in 0..N {
+                if i == j {
+                    continue;
+                }
+                let a = self.bikes[i];
+                let b = &mut self.bikes[j];
+                if b.crash > 0. {
+                    continue;
+                }
+                let dz = self.track.delta(a.s, b.s);
+                if dz.abs() > 2.7 {
+                    continue;
+                }
+                let dx = b.x - a.x;
+                if a.touches(dx, dz) && b.shield <= 0. {
+                    let m = &MOVES[a.weapon];
+                    b.damage(
+                        m.damage * if i == 0 { 1. } else { 0.68 },
+                        a.attack_side * m.impulse,
+                    );
+                    self.bikes[i].connected = true;
+                    self.bikes[i].events |= STRIKE;
+                    if (i == 0 || j == 0) && a.weapon >= 2 {
+                        self.freeze = 0.04;
+                    }
+                } else if i < j && dz.abs() < 1.95 && dx.abs() < 1.08 {
+                    let side = if dx >= 0. { 1. } else { -1. };
+                    let separate = side * (1.08 - dx.abs()) * 0.5;
+                    let impulse = side * (0.7 + ((a.vx - b.vx) * side).max(0.) * 0.57);
+                    b.x += separate;
+                    b.vx += impulse;
+                    if dz > 0. && a.speed > b.speed + 2. {
+                        b.speed += 1.;
+                    }
+                    if dz < 0. && b.speed > a.speed + 2. {
+                        b.speed *= 0.96;
+                    }
+                    self.bikes[i].x -= separate;
+                    self.bikes[i].vx -= impulse;
+                    if dz > 0. && a.speed > self.bikes[j].speed + 1. {
+                        self.bikes[i].speed *= 0.96;
+                    }
+                }
+            }
+        }
+    }
+
+    fn write_state(&mut self) {
+        self.current ^= 1;
+        let state = &mut self.states[self.current];
+        state[..HEADER].copy_from_slice(&[
+            self.ticks as f32 * DT,
+            self.position as f32,
+            self.track.length,
+            LAPS as f32,
+            self.bikes[0].finish,
+            BOXES as f32,
+            self.freeze,
+            track::WIDTH,
+        ]);
+        for (i, b) in self.bikes.iter().enumerate() {
+            let [x, y, z, tx, tz, pitch, _] = self.track.at(b.s);
+            let (sy, cy) = (((-tx).atan2(-tz) + b.yaw) * 0.5).sin_cos();
+            let (sx, cx) = ((pitch + b.pitch) * 0.5).sin_cos();
+            let n = HEADER + i * STRIDE;
+            state[n..n + STRIDE].copy_from_slice(&[
+                x - tz * b.x,
+                y,
+                z + tx * b.x,
+                cy * sx,
+                sy * cx,
+                -sy * sx,
+                cy * cx,
+                b.lean,
+                b.speed,
+                b.s,
+                b.x,
+                b.vx,
+                b.slip,
+                b.hp,
+                b.stamina,
+                b.nitro,
+                b.boosting as u8 as f32,
+                b.weapon as f32,
+                b.attack_side,
+                b.phase(),
+                b.item as f32,
+                b.cooldown,
+                b.crash,
+                b.stun,
+                b.events as f32,
+                b.hit,
+                b.shield,
+                b.steer,
+                b.slide,
+                (1. + (b.s / self.track.length).floor()).min(LAPS as f32),
+                b.finish,
+                b.pitch,
+            ]);
+        }
+        let base = HEADER + STRIDE * N;
+        for (i, p) in self.boxes.iter().enumerate() {
+            let n = base + 4 * i;
+            state[n..n + 4].copy_from_slice(&[p.s, p.x, p.kind as f32, p.wait]);
+        }
+        for (i, p) in self.oil.iter().enumerate() {
+            let n = base + BOXES * 4 + 3 * i;
+            state[n..n + 3].copy_from_slice(&[p.s, p.x, p.life]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -71,7 +71,7 @@ export default function ArenaPage() {
       <div ref={host} className={s.screen} />
       <div className={s.shade} data-hurt={stats?.hurt} />
       <div className={s.tools}>
-        <Link href="/">
+        <Link href="/lab">
           <ChevronLeft />
           Wasm Lab
         </Link>
@@ -215,7 +215,7 @@ export default function ArenaPage() {
               </button>
             </>
           )}
-          <Link href="/">返回实验室</Link>
+          <Link href="/lab">返回实验室</Link>
         </div>
       )}
     </main>
