@@ -1,0 +1,124 @@
+.formats,
+.formats span,
+.modes {
+  display: flex;
+  align-items: center;
+}
+.formats {
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 18px;
+  row-gap: 4px;
+}
+.formats span {
+  gap: 6px;
+}
+.formats svg,
+.modes svg {
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+.modes {
+  margin: -6px 0 -6px auto;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f1f5f4;
+  color: #5e726c;
+  font-size: 13px;
+  font-weight: 500;
+}
+.modes button {
+  padding: 6px 10px;
+  gap: 5px;
+  border-radius: 8px;
+}
+.modes button[aria-pressed="true"] {
+  color: var(--green);
+  background: white;
+  box-shadow: 0 1px 4px #163f321a;
+  font-weight: 600;
+}
+.video {
+  min-width: 0;
+  min-height: 210px;
+  display: grid;
+  place-items: center;
+  background: #17201f;
+}
+.video video {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.video p {
+  color: white;
+  font-size: 14px;
+}
+.sound {
+  cursor: pointer;
+  margin-bottom: 20px;
+}
+.sound input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+}
+.strategy {
+  display: block;
+  margin: -14px 0 18px;
+  color: var(--muted);
+}
+.progress {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 18px;
+  align-items: center;
+}
+.progress label {
+  font-size: 14px;
+  color: var(--green);
+}
+.progress progress {
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  background: #e6ecea;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  accent-color: var(--green);
+}
+.progress progress::-webkit-progress-bar {
+  background: #e6ecea;
+}
+.progress progress::-webkit-progress-value {
+  background: var(--green);
+}
+.progress small {
+  color: var(--muted);
+  margin-top: 4px;
+  grid-column: 1 / -1;
+}
+.progress button {
+  grid-area: 1 / 2 / 3 / 3;
+  height: 50px;
+  padding-inline: 12px;
+  border-radius: 11px;
+  color: var(--green);
+  border: 1px solid #aed9c9;
+  gap: 5px;
+}
+.progress button:hover {
+  background: #eaf9f2;
+}
+@media (max-width: 780px) {
+  .formats {
+    font-size: 13px;
+  }
+  .modes button {
+    padding-inline: 7px;
+  }
+}
