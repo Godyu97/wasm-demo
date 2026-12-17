@@ -11,7 +11,9 @@ import {
   Keyboard,
   Link as Chain,
   Pause,
-  Play,
+  Wrench,
+  Settings,
+  Map as MapIcon,
   Radio,
   RotateCcw,
   Volume2,
@@ -19,22 +21,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import type { Session, Mode } from "./session";
+import { type Session, type Mode, actions, circuits, editions, paint, neon } from "./session";
 import { Instruments, raceTime } from "./instruments";
 import { Control as C, items, weapons } from "./simulation";
 
-const commands = [
-  ["Throttle", "W", "↑"],
-  ["Brake", "S", "↓"],
-  ["Steer", "A D", "← →"],
-  ["Nitro", "K", "Shift"],
-  ["Attack left", "J", "Left click"],
-  ["Attack right", "L", "Right click"],
-  ["Switch weapon", "Q"],
-  ["Use pickup", "E", "Space"],
-  ["Sound", "M"],
-  ["Pause", "Esc"],
-];
 function Bat() {
   return (
     <svg
@@ -78,7 +68,10 @@ function TouchControls({ session }: { session: Session }) {
     { key: C.Nitro, name: "Nitro", icon: <Zap /> },
   ];
   return (
-    <div className="touchControls absolute inset-0 pointer-events-none">
+    <div
+      style={{ opacity: session.config.opacity / 100 }}
+      className="touchControls absolute inset-0 pointer-events-none"
+    >
       {controls.map((c) => (
         <button
           key={c.key}
@@ -96,115 +89,257 @@ function TouchControls({ session }: { session: Session }) {
   );
 }
 
-function Overlay({ session, mode }: { session: Session; mode: Mode }) {
-  const done = mode === "finished";
-  const guide = mode === "controls";
+export function Brand() {
   return (
-    <div className="veil absolute inset-0 grid place-items-center pointer-events-auto">
-      <div
-        className="pit"
-        role="dialog"
-        aria-modal="true"
-        aria-label={guide ? "Controls" : done ? "Race results" : "Paused"}
-      >
+    <div className="wordmark">
+      <h1>
+        MOTO<span>RUSH</span>
+      </h1>
+      <div>NEON OVERDRIVE</div>
+    </div>
+  );
+}
+const keyName = (s: string) => s.replace(/^Key|^Digit/, "");
+function Panel({ s }: { s: Session }) {
+  const c = s.config,
+    m = s.mode,
+    stats = s.sim.stats(),
+    done = m === "finished";
+  const back = () => s.pause();
+  const start = () => s.start();
+  const buttons = [
+    ["Quick race", ChevronsRight, start],
+    ["Track select", MapIcon, () => s.navigate("tracks")],
+    ["Garage", Wrench, () => s.navigate("garage")],
+    ["Settings", Settings, () => s.navigate("settings")],
+  ] as const;
+  if (m === "ready")
+    return (
+      <>
+        <div className="homePanel">
+          <Brand />
+          <div className="navStack">
+            {buttons.map(([name, Icon, fn], i) => (
+              <button key={name} onClick={fn} className={i === 0 ? "primaryAction" : ""}>
+                <Icon />
+                {name}
+                <small>{i ? "0" + (i + 1) : "ENTER ↵"}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+        <button className="sector" onClick={() => s.navigate("tracks")}>
+          <MapIcon />
+          <span>
+            <small>SELECTED CIRCUIT / 0{c.track + 1}</small>
+            {circuits[c.track]} · {editions[c.track]}
+          </span>
+          <ChevronsRight />
+        </button>
+        <div className="model">
+          <small>MR–07 // STREET CLASS</small>VOLT <b>R7</b>
+        </div>
+      </>
+    );
+  const settings = m === "settings",
+    controls = m === "controls",
+    garage = m === "garage",
+    tracks = m === "tracks";
+  const title = garage
+    ? "Garage"
+    : tracks
+      ? "Track select"
+      : settings
+        ? "Settings"
+        : controls
+          ? "Controls"
+          : done
+            ? s.sim.now[1] === 1
+              ? "Victory"
+              : "Race complete"
+            : "Paused";
+  return (
+    <div className={garage || tracks ? "sidePanel" : "veil"}>
+      <section className="pit" role="dialog" aria-label={title}>
         {!done && (
-          <button aria-label="Close" className="close" onClick={() => session.pause()}>
+          <button className="close" aria-label="Back" onClick={back}>
             <X />
           </button>
         )}
-        <div className="kicker">Pacific Coast</div>
-        <h2>
-          {guide
-            ? "Controls"
-            : done
-              ? session.sim.now[1] === 1
-                ? "Victory"
-                : "Race complete"
-              : "Paused"}
-        </h2>
-        {done && (
-          <div className="result flex justify-between">
-            <div>
-              Position<strong>{session.sim.now[1]} / 8</strong>
-            </div>
-            <div>
-              Time<strong>{raceTime(session.sim.now[4])}</strong>
-            </div>
-          </div>
-        )}
-        {guide && (
+        <small>MOTORUSH // {circuits[c.track]}</small>
+        <h2>{title}</h2>
+        {tracks && (
           <>
-            <div className="commandGrid">
-              {commands.map(([action, a, b]) => (
-                <div key={action}>
-                  <span>{action}</span>
-                  <kbd>{a}</kbd>
-                  {b && <kbd>{b}</kbd>}
-                </div>
-              ))}
-            </div>
+            {circuits.map((name, i) => (
+              <button key={name} aria-pressed={i === c.track} onClick={() => s.select(i)}>
+                0{i + 1} / {name} · {editions[i]}
+              </button>
+            ))}
             <p>
-              Race three laps. Lean into bends to hold your line. Pull alongside a rival to strike.
-              Switch between fist, kick, chain and bat with Q.
+              {(s.sim.road.length / 1000).toFixed(2)} KM ·{" "}
+              {["FLOWING", "TECHNICAL", "HIGH SPEED"][c.track]} · 3 LAPS
             </p>
-            <div className="legend flex flex-wrap">
-              {items.slice(1).map((name, i) => {
-                const Icon = itemIcons[i + 1];
-                return (
-                  <span key={name} className="inline-flex items-center gap-1">
-                    <Icon size={16} />
-                    {name}
-                  </span>
-                );
-              })}
-            </div>
             <p>
-              Ride through a diamond to collect it. Use it to boost, drop oil, stun nearby rivals or
-              repair your bike.
+              Best race　{c.best[c.track] ? raceTime(c.best[c.track]) : "—"}
+              <br />
+              Best lap　 {c.lap[c.track] ? raceTime(c.lap[c.track]) : "—"}
             </p>
           </>
         )}
-        <div className="choices flex flex-col">
-          {done ? (
-            <button className="primaryAction" onClick={() => session.start()}>
-              <RotateCcw /> Race again
+        {garage && (
+          <>
+            {(
+              [
+                ["body", paint],
+                ["lights", neon],
+              ] as const
+            ).map(([k, palette]) => (
+              <div key={k}>
+                <p>{k === "body" ? "Fairing paint" : "Neon strips"}</p>
+                <div className="row">
+                  {palette.map((v, i) => (
+                    <button
+                      key={v}
+                      aria-label={k + " " + v}
+                      style={{ background: v }}
+                      aria-pressed={c[k] === i}
+                      onClick={() => {
+                        c[k] = i;
+                        s.save();
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+            <p>Starting weapon</p>
+            <div className="row">
+              {weaponIcons.map((Icon, i) => (
+                <button
+                  key={i}
+                  aria-pressed={c.weapon === i}
+                  onClick={() => {
+                    c.weapon = i;
+                    s.save();
+                  }}
+                >
+                  <Icon />
+                  {weapons[i]}
+                </button>
+              ))}
+            </div>
+            <p>Drag bike to rotate 360°</p>
+          </>
+        )}
+        {(tracks || garage) && (
+          <button className="primaryAction" onClick={start}>
+            Quick race <ChevronsRight />
+          </button>
+        )}
+        {settings && (
+          <>
+            <p>Graphics</p>
+            <div className="row">
+              {["Low", "Medium", "High", "Overdrive"].map((v, i) => (
+                <button
+                  key={v}
+                  aria-pressed={c.quality === i}
+                  onClick={() => {
+                    c.quality = i;
+                    s.save();
+                  }}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+            {["Engine", "Music", "Effects", "Touch opacity"].map((v, i) => (
+              <label key={v}>
+                {v}
+                <input
+                  type="range"
+                  min={i === 3 ? 20 : 0}
+                  value={i === 3 ? c.opacity : c.volume[i]}
+                  onChange={(e) => {
+                    if (i === 3) c.opacity = +e.target.value;
+                    else c.volume[i] = +e.target.value;
+                    s.save();
+                  }}
+                />
+                {i === 3 ? c.opacity : c.volume[i]}%
+              </label>
+            ))}
+          </>
+        )}
+        {(settings || controls) && (
+          <>
+            <p>Keyboard　/　{s.notice || "Select to remap"}</p>
+            <div className="binds">
+              {actions.map((a, i) => (
+                <button key={a} onClick={() => s.rebind(i)}>
+                  {a}
+                  <kbd>{s.capture === i ? "…" : keyName(c.bindings[i])}</kbd>
+                </button>
+              ))}
+              <button onClick={() => s.restore()}>Reset keys</button>
+            </div>
+            <p>
+              Mouse L / R · Strike　 Esc · Pause　 M · Audio
+              <br />
+              Collect diamonds for nitro, oil, EMP or repair.
+            </p>
+            <button className="primaryAction" onClick={back}>
+              Done
             </button>
-          ) : (
-            <button className="primaryAction" onClick={() => session.pause()}>
-              {session.previous === "ready" ? "Back to grid" : "Resume"}
-              <Play fill="currentColor" />
-            </button>
-          )}
-          {!done && !guide && (
-            <button onClick={() => session.controls()}>
-              <Keyboard />
-              Controls
-            </button>
-          )}
-          {!guide && (
-            <button onClick={() => session.restart()}>
+          </>
+        )}
+        {(done || m === "paused") && (
+          <>
+            <div className="summary">
+              <strong>P{s.sim.now[1]} / 8</strong>
+              <strong>{raceTime(s.sim.now[0])}</strong>
+            </div>
+            <svg className="trace" viewBox="0 0 400 60" preserveAspectRatio="none">
+              <polyline
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                points={s.history
+                  .map((v, i) =>
+                    [(400 * i) / Math.max(1, s.history.length - 1), 59 - v * 0.68].join(","),
+                  )
+                  .join(" ")}
+              />
+            </svg>
+            <p>
+              Peak {Math.round(stats.peak)} KM/H　 /　 {stats.kos} KOs
+            </p>
+            <p>
+              {stats.laps.map((t, i) => (
+                <span key={i}>
+                  L{i + 1} {t ? raceTime(t) : "—"}　{" "}
+                </span>
+              ))}
+            </p>
+            {!done && (
+              <button className="primaryAction" onClick={back}>
+                Resume
+              </button>
+            )}
+            <button className={done ? "primaryAction" : ""} onClick={start}>
               <RotateCcw />
-              {done ? "Return to grid" : "Restart race"}
+              {done ? "Race again" : "Restart race"}
             </button>
-          )}
-        </div>
-      </div>
+            <button onClick={() => s.navigate(done ? "tracks" : "settings")}>
+              {done ? "Track select" : "Settings"}
+            </button>
+            <button onClick={() => s.restart()}>Main menu</button>
+          </>
+        )}
+      </section>
     </div>
   );
 }
-
-export function Brand() {
-  return (
-    <div className="wordmark absolute">
-      <h1>
-        <span className="slash" />
-        MOTO<span>RUSH</span>
-      </h1>
-      <div>Pacific Coast</div>
-    </div>
-  );
-}
-
 export default function Hud({ session, mode, sound }: { session: Session; mode: Mode; sound: boolean }) {
   const [loadout, setLoadout] = useState([0, 0]);
   const onGear = useCallback((w: number, i: number) => setLoadout([w, i]), []);
@@ -214,67 +349,63 @@ export default function Hud({ session, mode, sound }: { session: Session; mode: 
   return (
     <div data-mode={mode} className="hud absolute inset-0 pointer-events-none">
       <div className="shading absolute inset-0" />
-      <Instruments session={session} onGear={onGear} />
-      <Brand />
-      <div className="tools absolute flex pointer-events-auto">
-        <button
-          aria-label={sound ? "Mute sound" : "Enable sound"}
-          title="Sound (M)"
-          aria-pressed={sound}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            session.toggleSound();
-          }}
-        >
-          {sound ? <Volume2 /> : <VolumeX />}
-        </button>
-        <button aria-label="Controls" title="Controls (H)" onClick={() => session.controls()}>
-          <Keyboard />
-        </button>
-        <button aria-label="Pause" title="Pause (Esc)" onClick={() => session.pause()}>
-          <Pause fill="currentColor" />
-        </button>
-      </div>
-      <div className="equipment absolute flex pointer-events-auto">
-        <button
-          aria-label={"Switch weapon, " + weapons[weapon]}
-          title="Switch weapon (Q)"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            session.input(C.Switch, true);
-          }}
-        >
-          <Weapon />
-          <b>{weapons[weapon]}</b>
-          <kbd>Q</kbd>
-        </button>
-        <button
-          aria-label={"Use pickup, " + items[item]}
-          title="Use pickup (E)"
-          disabled={!item}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            session.input(C.Use, true);
-          }}
-        >
-          <Item />
-          <b>{items[item]}</b>
-          <kbd>E</kbd>
-        </button>
-      </div>
-      {mode === "ready" && (
-        <button
-          className="start absolute pointer-events-auto"
-          aria-label="Start race"
-          onClick={() => session.start()}
-        >
-          <kbd>W</kbd>
-          <span>Start race</span>
-          <ChevronsRight />
-        </button>
+      {mode !== "racing" && <Panel s={session} />}
+      {(mode === "ready" || mode === "racing") && (
+        <>
+          {mode === "racing" && <Instruments session={session} onGear={onGear} />}
+          <div className="tools absolute flex pointer-events-auto">
+            <button
+              aria-label={sound ? "Mute sound" : "Enable sound"}
+              title="Sound (M)"
+              aria-pressed={sound}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                session.toggleSound();
+              }}
+            >
+              {sound ? <Volume2 /> : <VolumeX />}
+            </button>
+            <button aria-label="Controls" title="Controls (H)" onClick={() => session.controls()}>
+              <Keyboard />
+            </button>
+            {mode === "racing" && (
+              <button aria-label="Pause" title="Pause (Esc)" onClick={() => session.pause()}>
+                <Pause fill="currentColor" />
+              </button>
+            )}
+          </div>
+          {mode === "racing" && (
+            <div className="equipment absolute flex pointer-events-auto">
+              <button
+                aria-label={"Switch weapon, " + weapons[weapon]}
+                title="Switch weapon"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  session.input(C.Switch, true);
+                }}
+              >
+                <Weapon />
+                <b>{weapons[weapon]}</b>
+                <kbd>{keyName(session.config.bindings[7])}</kbd>
+              </button>
+              <button
+                aria-label={"Use pickup, " + items[item]}
+                title="Use pickup"
+                disabled={!item}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  session.input(C.Use, true);
+                }}
+              >
+                <Item />
+                <b>{items[item]}</b>
+                <kbd>{keyName(session.config.bindings[8])}</kbd>
+              </button>
+            </div>
+          )}
+        </>
       )}
       {mode === "racing" && <TouchControls session={session} />}
-      {mode !== "racing" && mode !== "ready" && <Overlay mode={mode} session={session} />}
     </div>
   );
 }

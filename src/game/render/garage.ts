@@ -1,0 +1,235 @@
+import * as T from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { Reflector } from "three/addons/objects/Reflector.js";
+import { Session, paint, neon } from "../session";
+import { finishes, motorcycle } from "./motorcycle";
+import { Parts, random, texture, disposeTree } from "./geometry";
+
+export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
+  const rng = random(211),
+    c = s.config;
+  const room = new RoomEnvironment(),
+    gen = new T.PMREMGenerator(gl),
+    env = gen.fromScene(room);
+  room.dispose();
+  gen.dispose();
+  scene.environment = env.texture;
+  scene.environmentIntensity = 0.75;
+  scene.background = new T.Color(0x121632);
+  scene.fog = new T.FogExp2(0x171b38, 0.06);
+  const bike = motorcycle(0, finishes(), paint[c.body], neon[c.lights]);
+  bike.flames.visible = false;
+  bike.root.rotation.y = -1.05;
+  const beams = new Parts(),
+    cyan = new Parts(),
+    red = new Parts();
+  const ice = 0x23eeff,
+    pink = 0xff175c;
+  for (let i = -4; i <= 4; i++) {
+    const x = i * 3;
+    beams.box([x, 3, -6], [0.34, 7, 0.62], 0x19202a).box([x, 4, 0], [0.32, 0.45, 13], 0x343b56);
+    cyan.box([x + 0.15, 2, -5.67], [0.038, 4, 0.042], ice);
+    for (let j = 0; j < 5; j++) beams.box([x, 0.35 + j * 0.76, -5.7], [0.42, 0.08, 0.59], 0x424355);
+    for (let j = 0; j < 4; j++)
+      red.box([x + 0.45 + j * 0.13, 0.42, -5], [0.055, 0.3, 0.05], pink, [0, 0, -0.38]);
+  }
+  for (const y of [0.21, 0.32, 3.48, 3.66, 3.9]) {
+    beams.rod([-13, y, -5.42], [13, y, -5.42], 0.054, 0x374556);
+  }
+  for (let i = 0; i < 13; i++) {
+    const z = -5 + i * 0.8;
+    beams.box([0, 4.2, z], [24, 0.17, 0.29], 0x252e40);
+    if (i % 3 === 0) cyan.box([0, 4.09, z], [10, 0.05, 0.12], 0xbbfaff);
+  }
+  for (const x of [-7, -4, 4, 7]) {
+    beams.box([x, 1.7, -3], [0.95, 5, 0.9], 0x202332);
+    red.box([x, 1.74, -2.54], [0.07, 3.1, 0.025], pink);
+    for (let j = 0; j < 9; j++) beams.box([x, 0.25 + j * 0.32, -2.52], [1, 0.038, 0.16], 0x454860);
+  }
+  beams.box([2.3, 1.9, -4.92], [3.7, 4.2, 0.18], 0x1b2333);
+  for (let i = 0; i < 13; i++) beams.box([2.3, 0.32 + i * 0.29, -4.79], [3.7, 0.02, 0.08], 0x131626);
+  red.box([2.3, 0.22, -4.65], [3.6, 0.025, 0.04], pink);
+  cyan.box([-0.55, 0.5, -4.9], [2, 0.04, 0.04], ice);
+  const sign = texture(1024, 1024, (g) => {
+    g.fillStyle = "#758198";
+    g.font = "italic 900 680px Arial";
+    g.fillText("07", 100, 705);
+    g.font = "bold 50px monospace";
+    g.fillStyle = "#65e6fa";
+    g.fillText("B A Y   /   M R - 0 7", 161, 822);
+    for (let i = 0; i < 120; i++) g.clearRect(0, rng() * 1024, 1024, 1 + rng() * 3);
+  });
+  const panel = new T.Mesh(
+    new T.PlaneGeometry(3.65, 3.65),
+    new T.MeshBasicMaterial({ map: sign, transparent: true, opacity: 0.52 }),
+  );
+  panel.position.set(2.25, 1.78, -4.65);
+  const towers = new Parts();
+  for (let i = 0; i < 90; i++) {
+    const x = (rng() - 0.5) * 38,
+      z = -8 - rng() * 17,
+      h = rng() * 15;
+    towers.box([x, h * 0.5 - 3, z], [1.3, h, 1.4], 0x181935);
+    const lights = rng() > 0.42 ? cyan : red;
+    lights.box([x + 0.55, h * 0.5 - 3, z + 0.72], [0.045, h, 0.02], lights === cyan ? ice : pink);
+    for (let k = 0; k < 40; k++)
+      if (rng() > 0.42)
+        lights.box(
+          [x - 0.44 + (k % 4) * 0.23, Math.floor(k / 4) * 0.38, z + 0.73],
+          [0.1, 0.14, 0.01],
+          lights === cyan ? 0x4886ab : 0xe93b81,
+        );
+  }
+  const rain = new T.BufferGeometry();
+  const dropsData = new Float32Array(1600 * 6);
+  for (let i = 0; i < dropsData.length; i += 6) {
+    const x = rng() * 22 - 11,
+      y = rng() * 9,
+      z = -6 - rng() * 3;
+    dropsData.set([x, y, z, x + 0.017, y + 0.16, z], i);
+  }
+  rain.setAttribute("position", new T.BufferAttribute(dropsData, 3));
+  const drops = new T.LineSegments(
+    rain,
+    new T.LineBasicMaterial({ color: 0x93daff, transparent: true, opacity: 0.27 }),
+  );
+  const floor = new Reflector(new T.PlaneGeometry(40, 40), {
+    textureWidth: 768,
+    textureHeight: 512,
+    color: 0x535971,
+  });
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.007;
+  const mat = floor.material as T.ShaderMaterial;
+  mat.fragmentShader = mat.fragmentShader.replace(
+    "texture2DProj( tDiffuse, vUv )",
+    "texture2DProj( tDiffuse, vUv + vec4(0.,.009*sin(gl_FragCoord.y*3.4+sin(gl_FragCoord.x*.05)),0.,0.) )",
+  );
+  const lit = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(3, 3, 3) });
+  for (let i = 0; i < 60; i++) {
+    const a = (i * Math.PI) / 30;
+    for (const r of [1.54, 1.63])
+      (i % 15 < 3 ? red : cyan).box(
+        [r * Math.sin(a), 0.002, r * Math.cos(a)],
+        [i % 15 < 3 ? 0.1 : 0.15, 0.004, r === 1.54 ? 0.012 : 0.024],
+        i % 15 < 3 ? pink : ice,
+        [0, a, 0],
+      );
+  }
+  for (let i = -6; i <= 6; i++)
+    beams
+      .box([i * 1.8, -0.005, 0], [0.012, 0.005, 18], 0x252a35)
+      .box([0, -0.005, i * 1.8], [22, 0.005, 0.012], 0x252a35);
+  scene.add(
+    floor,
+    panel,
+    drops,
+    beams.mesh(new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.4 })),
+    towers.mesh(new T.MeshBasicMaterial({ vertexColors: true })),
+    cyan.mesh(lit),
+    red.mesh(lit),
+    bike.root,
+  );
+  for (const [x, y, z, col, p] of [
+    [-2, 2, -1, ice, 19],
+    [2, 1, -1, pink, 23],
+    [1, 3, 1, 0xd6eaff, 29],
+  ]) {
+    const light = new T.PointLight(col, p, 8);
+    light.position.set(x, y, z);
+    scene.add(light);
+  }
+  const road = s.sim.road;
+  const points = Array.from({ length: 192 }, (_, i) => road.point((i * road.length) / 192));
+  const box = new T.Box3().setFromPoints(points),
+    mid = box.getCenter(new T.Vector3()),
+    scale = 2.4 / box.getSize(new T.Vector3()).length();
+  const map = new T.Group();
+  const path = new T.CatmullRomCurve3(
+    points.map((p) => p.sub(mid).multiplyScalar(scale)),
+    true,
+  );
+  map.add(
+    new T.Mesh(
+      new T.TubeGeometry(path, 384, 0.012, 6, true),
+      new T.MeshBasicMaterial({ color: new T.Color(0.1, 4, 5) }),
+    ),
+  );
+  const city = new Parts();
+  for (let i = 0; i < 150; i++) {
+    const h = rng() * 0.32;
+    city.box([rng() * 1.8 - 0.9, h / 2 - 0.2, rng() * 1.8 - 0.9], [0.055, h, 0.055], ice);
+  }
+  map.add(
+    city.mesh(
+      new T.MeshBasicMaterial({ color: ice, wireframe: true, transparent: true, opacity: 0.12 }),
+    ),
+  );
+  map.position.y = 0.8;
+  scene.add(map);
+  const rack = new T.Group();
+  const stand = new Parts();
+  stand.box([0, 0, 0], [1.3, 1.7, 0.13], 0x131e34);
+  for (let i = 0; i < 9; i++) stand.box([0, i * 0.17 - 0.69, 0.08], [1.19, 0.023, 0.06], 0x356182);
+  stand.rod([0.2, -0.49, 0.16], [0.39, 0.49, 0.16], 0.034, 0xf39f28, 0.084);
+  for (let i = 0; i < 17; i++)
+    stand.add(
+      new T.TorusGeometry(0.048, 0.01, 6, 10),
+      0xc8e1fa,
+      [-0.29, 0.56 - i * 0.068, 0.15],
+      [0, i % 2, 0],
+    );
+  rack.add(stand.mesh(new T.MeshStandardMaterial({ vertexColors: true })));
+  rack.position.set(-1.39, 1.05, -1.25);
+  scene.add(rack);
+  const destination = new T.Vector3();
+  let horizontal = 0,
+    vertical = 0;
+  let t = 0;
+  return {
+    frame(camera: T.PerspectiveCamera, dt: number) {
+      t += dt;
+      drops.position.y = -((t * 4) % 4);
+      const tracks = s.mode === "tracks",
+        detail = s.mode === "garage",
+        mobile = camera.aspect < 0.81;
+      rack.visible = detail;
+      bike.root.visible = !tracks;
+      map.visible = tracks;
+      map.rotation.y = t * 0.15;
+      bike.root.rotation.y = detail ? s.angle + 2.07 : 2.07 + 0.18 * Math.sin(t * 0.27);
+      bike.chassis.position.y = 0.002 * Math.sin(38 * t);
+      camera.fov = 36;
+      const radius = mobile ? 4.0 / camera.aspect : Math.max(3.4, 5.85 / camera.aspect);
+      const k = 1 - Math.exp(-dt * 7);
+      camera.position.lerp(
+        destination.set(0, tracks ? 3.6 : detail ? 1.48 : 1.05, radius * (detail ? 1.11 : 1)),
+        t > 0 ? k : 1,
+      );
+      camera.lookAt(0, 0.69, 0);
+      horizontal = T.MathUtils.lerp(
+        horizontal,
+        mobile ? 0 : detail || tracks ? -210 : -170,
+        t > 0 ? k : 1,
+      );
+      vertical = T.MathUtils.lerp(vertical, mobile ? (detail || tracks ? 235 : 152) : 10, t > 0 ? k : 1);
+      camera.setViewOffset(
+        1000 * camera.aspect,
+        1000,
+        horizontal * camera.aspect,
+        vertical,
+        1000 * camera.aspect,
+        1000,
+      );
+    },
+    dispose() {
+      scene.environment = null;
+      scene.background = null;
+      scene.fog = null;
+      floor.dispose();
+      env.dispose();
+      disposeTree(scene);
+      scene.clear();
+    },
+  };
+}

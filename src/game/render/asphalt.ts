@@ -1,7 +1,7 @@
 import * as T from "three";
 import { random, texture } from "./geometry";
 
-export function asphalt() {
+export function asphalt(id: number) {
   const rng = random(4523);
   const size = 1024,
     count = size * size;
@@ -22,7 +22,16 @@ export function asphalt() {
       const light = 48 + grit + wear;
       heights[i] = grit + groove;
       image.data.set([light - 4, light - 1, light + 9, 255], i * 4);
-      rough.fill(Math.min(255, 175 + grit * 1.4 + wear * 2), i * 4, i * 4 + 4);
+      const wet = Math.min(
+        1,
+        Math.max(
+          0,
+          0.6 +
+            Math.sin(x * 0.017 + Math.cos(y * 0.023)) * Math.cos(y * 0.012 + x * 0.004) +
+            grain * 0.12,
+        ),
+      );
+      rough.set([0, 150 - wet * 125, 50 + wet * 160, 255], i * 4);
     }
     ctx.putImageData(image, 0, 0);
     for (let j = 0; j < 1200; j++) {
@@ -90,19 +99,40 @@ export function asphalt() {
     normalMap,
     roughnessMap,
     normalScale: new T.Vector2(0.48, 0.48),
-    roughness: 0.94,
-    metalness: 0.11,
+    roughness: 0.8,
+    metalnessMap: roughnessMap,
+    transparent: id === 2,
+    opacity: id === 2 ? 0.86 : 1,
+    metalness: 0.85,
   });
+  const reflection = { value: 2 };
+  const lights = new T.DataTexture(new Uint8Array(128 * 32 * 4), 32, 128);
+  lights.magFilter = lights.minFilter = T.LinearFilter;
+  const origin = { value: 0 };
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      `
+    shader.uniforms.tier = reflection;
+    shader.uniforms.roadLights = { value: lights };
+    shader.uniforms.origin = origin;
+    shader.fragmentShader =
+      "uniform float tier,origin;uniform sampler2D roadLights;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
       vec3 viewDir=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
       float streak = max(0.,dot(normalize(viewDir.xz),normalize(vec2(.31,1.))));
       float reflection=pow(streak,18.)*pow(max(0.,1.-viewDir.y),3.);
-      outgoingLight+=vec3(.86,.27,.075)*reflection*pow(1.-roughnessFactor*.7,2.);
+      vec2 p=vMapUv;float u=p.x+.05*normal.x;
+      float glow=pow(1.-roughnessFactor,3.)*(.24+.76*pow(abs(sin(p.y*1.85)),4.));
+      float along=mod(p.y-origin,120.)/3.;
+      if(tier>1.5&&along>0.&&along<1.){
+        vec3 lightField=texture2D(roadLights,vec2(u,along)).rgb;
+        outgoingLight*=1.-lightField.g;
+        outgoingLight+=vec3(lightField.r,0.,lightField.b)*glow*1.7;
+      }
+      outgoingLight+=min(1.,tier)*glow*(vec3(.01,.64,.97)*exp(-8.*abs(u-.18))+vec3(.93,.02,.24)*exp(-9.*abs(u-.85)))+vec3(.38,.03,.2)*reflection;
+      ${id === 2 ? "outgoingLight+=vec3(.02,.2,.35)*(.35+step(.96,fract(p.y*4.)));" : ""}
       #include <opaque_fragment>`,
-    );
+      );
   };
-  return material;
+  return { material, lights, reflection, origin };
 }

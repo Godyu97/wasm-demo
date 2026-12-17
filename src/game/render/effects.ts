@@ -4,6 +4,9 @@ import { Field as F, HEADER, STRIDE, BOX_START, RIDERS, Signal, Simulation } fro
 import { radial, texture } from "./geometry";
 
 export class Lens extends Effect {
+  reset() {
+    this.speed.value = this.shock.value = 0;
+  }
   speed = new T.Uniform(0);
   shock = new T.Uniform(0);
   constructor() {
@@ -93,12 +96,11 @@ export function pickups(sim: Simulation) {
     return sprite;
   });
   const oilMat = new T.MeshStandardMaterial({ roughness: 0.07, metalness: 0.62, color: 0x100e19 });
-  const oil = Array.from({ length: RIDERS }, () => {
-    const slick = new T.Mesh(new T.CircleGeometry(1, 16).rotateX(-Math.PI / 2), oilMat);
-    slick.scale.set(1.63, 1, 2.24);
-    root.add(slick);
-    return slick;
-  });
+  const oil = new T.InstancedMesh(new T.CircleGeometry(1, 16).rotateX(-Math.PI / 2), oilMat, RIDERS);
+  const slick = new T.Object3D();
+  slick.scale.set(1.63, 1, 2.24);
+  oil.frustumCulled = false;
+  root.add(oil);
   return {
     root,
     update(time: number) {
@@ -114,15 +116,16 @@ export function pickups(sim: Simulation) {
           sprite.scale.setScalar(1.38 + Math.sin(time * 4 + i) * 0.09);
         }
       }
-      for (let i = 0; i < oil.length; i++) {
+      oil.count = 0;
+      for (let i = 0; i < RIDERS; i++) {
         const n = BOX_START + total * 4 + i * 3;
-        const slick = oil[i];
-        slick.visible = current[n + 2] > 0;
-        if (slick.visible) {
-          sim.road.point(current[n], current[n + 1], 0.038, slick.position);
-          slick.rotation.set(sim.road.sample(current[n], 5), sim.road.yaw(current[n]), 0, "YXZ");
-        }
+        if (current[n + 2] <= 0) continue;
+        sim.road.point(current[n], current[n + 1], 0.038, slick.position);
+        slick.rotation.set(sim.road.sample(current[n], 5), sim.road.yaw(current[n]), 0, "YXZ");
+        slick.updateMatrix();
+        oil.setMatrixAt(oil.count++, slick.matrix);
       }
+      oil.instanceMatrix.needsUpdate = true;
     },
   };
 }
@@ -196,7 +199,7 @@ export function particles() {
       for (const p of pool) p.ttl = 0;
       wave = 0;
     },
-    update(sim: Simulation, bikes: T.Group[], camera: T.Camera, dt: number) {
+    update(sim: Simulation, bikes: T.Group[], camera: T.Camera, dt: number, tier: number) {
       for (let i = 0; i < RIDERS && dt > 0; i++) {
         const b = bikes[i];
         if (!b.visible) continue;
@@ -208,9 +211,11 @@ export function particles() {
           wave = 0.48;
         }
         if (flags & (Signal.Hit | Signal.Wall | Signal.Strike | Signal.Crash)) {
-          for (let j = 0; j < 24; j++) emit(0, b, 0, 0.87, 0);
-          if (flags & Signal.Crash) for (let j = 0; j < 32; j++) emit(1, b, 0, 0.83, 0);
+          for (let j = 0; j < 6 * (tier + 1); j++) emit(0, b, 0, 0.87, 0);
+          if (flags & Signal.Crash) for (let j = 0; j < 8 * (tier + 1); j++) emit(1, b, 0, 0.83, 0);
         }
+        if (Math.abs(sim.now[n + F.Lean]) > 0.8 && sim.now[n + F.Slip] > 0.55)
+          emit(0, b, Math.sign(-sim.now[n + F.Lean]) * 0.38, 0.04, 0);
         if (sim.now[n + F.Boost]) for (const x of [-0.37, 0.37]) emit(2, b, x, 0.644, 1.08);
         if (
           sim.now[n + F.Slip] > 0.41 ||
@@ -252,6 +257,104 @@ export function particles() {
         m.instanceMatrix.needsUpdate = true;
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
       }
+    },
+  };
+}
+
+// A single dynamic strip buffer for tail lights, rims and weapon arcs.
+export function ribbons() {
+  const count = RIDERS * 3,
+    steps = 16;
+  const geo = new T.BufferGeometry(),
+    xyz = new T.BufferAttribute(new Float32Array(count * steps * 6), 3),
+    rgb = new T.BufferAttribute(new Float32Array(count * steps * 6), 3);
+  const indices: number[] = [];
+  for (let j = 0; j < count; j++)
+    for (let i = 1; i < steps; i++) {
+      const v = (j * steps + i) * 2;
+      indices.push(v - 2, v - 1, v, v, v - 1, v + 1);
+    }
+  geo.setAttribute("position", xyz);
+  geo.setAttribute("color", rgb);
+  geo.setIndex(indices);
+  const mesh = new T.Mesh(
+    geo,
+    new T.MeshBasicMaterial({
+      vertexColors: true,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      side: T.DoubleSide,
+      forceSinglePass: true,
+    }),
+  );
+  mesh.frustumCulled = false;
+  const offset = new T.Vector3();
+  const ages = new Float32Array(count);
+  const previous = Array.from({ length: count }, () => new T.Vector3());
+  const delta = new T.Vector3();
+  const shade = new T.Color();
+  function feed(
+    j: number,
+    target: T.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    color: string,
+    on: boolean,
+    dt: number,
+    anchor?: T.Vector3,
+  ) {
+    const start = j * steps * 6;
+    if (!on && !ages[j]) return;
+    if (anchor) {
+      // A swing stays relative to the rider, unlike the exhaust wake.
+      delta.subVectors(anchor, previous[j]);
+      previous[j].copy(anchor);
+      if (ages[j])
+        for (let k = start; k < start + steps * 6; k += 3) {
+          xyz.array[k] += delta.x;
+          xyz.array[k + 1] += delta.y;
+          xyz.array[k + 2] += delta.z;
+        }
+    }
+    offset.set(x, y, z);
+    target.localToWorld(offset);
+    if (!on) ages[j] = Math.max(0, ages[j] - dt * 6);
+    else ages[j] = 1;
+    if (!ages[j]) {
+      rgb.array.fill(0, start, start + steps * 6);
+      return;
+    }
+    if (dt > 0) {
+      xyz.array.copyWithin(start + 6, start, start + 6 * (steps - 1));
+      for (let i = 0; i < 2; i++)
+        xyz.setXYZ(j * steps * 2 + i, offset.x, offset.y + width * i, offset.z);
+    }
+    shade.set(color);
+    for (let k = 0; k < steps; k++) {
+      const index = (j * steps + k) * 2;
+      const d = Math.hypot(
+        xyz.getX(index) - offset.x,
+        xyz.getY(index) - offset.y,
+        xyz.getZ(index) - offset.z,
+      );
+      const a = Math.max(0, 1 - d / 6) * (1 - k / steps) * ages[j] * 2;
+      for (const i of [index, index + 1]) rgb.setXYZ(i, shade.r * a, shade.g * a, shade.b * a);
+      if (d > 8) for (const i of [index, index + 1]) xyz.setXYZ(i, offset.x, offset.y, offset.z);
+    }
+  }
+  return {
+    mesh,
+    feed,
+    reset() {
+      ages.fill(0);
+      rgb.array.fill(0);
+      xyz.array.fill(0);
+    },
+    flush() {
+      xyz.needsUpdate = rgb.needsUpdate = true;
     },
   };
 }

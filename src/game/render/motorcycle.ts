@@ -107,8 +107,8 @@ function wheel(rear: boolean, high: boolean, color: string, mat: Finishes) {
   return group;
 }
 
-export function motorcycle(index: number, mat: Finishes) {
-  const color = colors[index],
+export function motorcycle(index: number, mat: Finishes, paint = colors[index], neon = "#00f0ff") {
+  const color = paint,
     high = index === 0;
   const root = new T.Group(),
     chassis = new T.Group();
@@ -131,7 +131,49 @@ export function motorcycle(index: number, mat: Finishes) {
   carbon.box([0, 0.73, 0.69], [0.325, 0.045, 0.54], gunmetal, [-0.26, 0, 0], 0.02);
   carbon.oval([0, 0.725, -0.79], [0.129, 0.067, 0.328], gunmetal);
   fairing.box([0, 1.035, 0.736], [0.47, 0.117, 0.46], color, [-0.143, 0, 0], 0.05);
-  fairing.oval([0, 1.018, -0.795], [0.36, 0.21, 0.23], color, [0.36, 0, 0]);
+  function panel(
+    target: Parts,
+    x: number,
+    depth: number,
+    points: number[][],
+    tint: T.ColorRepresentation,
+  ) {
+    const shape = new T.Shape(points.map(([z, y]) => new T.Vector2(-z, y)));
+    target.add(
+      new T.ExtrudeGeometry(shape, {
+        depth,
+        bevelSize: 0.012,
+        bevelThickness: 0.012,
+        bevelSegments: 2,
+      }).rotateY(Math.PI / 2),
+      tint,
+      [x - depth / 2, 0, 0],
+    );
+  }
+  panel(
+    carbon,
+    0,
+    0.55,
+    [
+      [-1.11, 0.92],
+      [-0.83, 1.15],
+      [-0.58, 1.13],
+      [-0.74, 0.88],
+    ],
+    ink,
+  );
+  panel(
+    fairing,
+    0,
+    0.58,
+    [
+      [-1.13, 0.99],
+      [-0.86, 1.16],
+      [-0.58, 1.14],
+      [-0.68, 1.05],
+    ],
+    color,
+  );
   carbon.oval([0, 1.199, -0.721], [0.267, 0.202, 0.091], gunmetal, [0.54, 0, 0]);
   frame.rod([-0.507, 1.032, -0.583], [0.507, 1.032, -0.583], 0.024, ink);
   for (const d of [-1, 1]) {
@@ -189,7 +231,67 @@ export function motorcycle(index: number, mat: Finishes) {
       light.box([x(0.135), 0.96 + k * 0.046, 1.014], [0.249, 0.027, 0.025], 0xff1210, [0, 0, x(0.227)]);
     }
     light.box([x(0.301), 0.89, 0.825], [0.074, 0.026, 0.046], 0xee4c08);
-    fairing.oval([x(0.258), 0.636, -0.339], [0.094, 0.325, 0.43], color, [0.27, x(0.12), 0]);
+    panel(
+      fairing,
+      x(0.29),
+      0.057,
+      [
+        [-0.77, 1.01],
+        [-0.53, 1.13],
+        [-0.06, 0.97],
+        [0.08, 0.81],
+        [-0.32, 0.83],
+        [-0.56, 0.68],
+      ],
+      color,
+    );
+    panel(
+      carbon,
+      x(0.295),
+      0.062,
+      [
+        [-0.57, 0.68],
+        [-0.3, 0.82],
+        [0.06, 0.79],
+        [-0.21, 0.5],
+        [-0.54, 0.36],
+      ],
+      ink,
+    );
+    panel(
+      fairing,
+      x(0.28),
+      0.068,
+      [
+        [-0.59, 0.62],
+        [-0.49, 0.37],
+        [0.23, 0.23],
+        [-0.12, 0.235],
+        [-0.51, 0.28],
+      ],
+      color,
+    );
+    panel(
+      carbon,
+      x(0.322),
+      0.01,
+      [
+        [-0.64, 0.97],
+        [-0.54, 1.04],
+        [-0.19, 0.96],
+        [-0.29, 0.91],
+      ],
+      ink,
+    );
+    for (let a = 0; a < 4; a++)
+      frame.rod(
+        [x(0.34), 0.665 + a * 0.028, -0.49 + a * 0.038],
+        [x(0.34), 0.48 + a * 0.03, -0.37 + a * 0.038],
+        0.012,
+        steel,
+      );
+    light.rod([x(0.34), 0.89, -0.44], [x(0.34), 0.83, -0.12], 0.009, neon);
+    light.rod([x(0.29), 0.981, -1.1], [x(0.31), 1.036, -0.765], 0.011, neon);
     carbon.box([x(0.279), 0.513, -0.19], [0.09, 0.17, 0.474], ink, [-0.16, 0, 0], 0.04);
     frame.rod([x(0.336), 1.05, -0.644], [x(0.52), 1.223, -0.704], 0.016, ink);
     carbon.oval([x(0.547), 1.235, -0.709], [0.114, 0.059, 0.047], ink, [0, x(-0.31), x(0.19)]);
@@ -201,12 +303,20 @@ export function motorcycle(index: number, mat: Finishes) {
     fairing.mesh(mat.paint),
     light.mesh(mat.led),
   );
+  const accent = new Parts();
+  for (const d of [-1, 1]) {
+    accent.rod([d * 0.36, 0.78, -0.49], [d * 0.364, 0.69, -0.12], 0.009, neon);
+    accent.rod([d * 0.338, 0.95, 0.48], [d * 0.32, 1, 0.79], 0.012, neon);
+    for (const z of [-0.79, 0.79])
+      accent.add(new T.TorusGeometry(0.26, 0.006, 6, 48), neon, [d * 0.135, 0.36, z], cross);
+  }
+  chassis.add(accent.mesh(new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(4, 4, 4) })));
   const flames = new T.Group();
   for (const d of [-1, 1]) {
     const jet = new T.Group();
     jet.position.set(d * 0.37, 0.64, 1.01);
     jet.rotation.x = 0.14;
-    for (let j = 0; j < 2; j++) {
+    for (let j = 0; j < 1; j++) {
       const plume = new T.Mesh(
         new T.ConeGeometry(j ? 0.044 : 0.074, 1, 9, 1, true).rotateX(Math.PI / 2),
         new T.MeshBasicMaterial({
@@ -216,6 +326,7 @@ export function motorcycle(index: number, mat: Finishes) {
           depthWrite: false,
           blending: T.AdditiveBlending,
           side: T.DoubleSide,
+          forceSinglePass: true,
         }),
       );
       plume.position.z = 0.5;

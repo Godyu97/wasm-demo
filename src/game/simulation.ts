@@ -80,6 +80,7 @@ export class Road {
   constructor(
     readonly table: Float32Array,
     readonly length: number,
+    readonly width: number,
   ) {}
   get count() {
     return this.table.length / 7;
@@ -152,7 +153,22 @@ export class Simulation {
     return new Road(
       new Float32Array(this.memory.buffer, this.race.track_ptr(), this.race.track_count() * 7),
       this.now[2],
+      this.now[7],
     );
+  }
+  configure(track: number, weapon: number) {
+    this.race.configure(track, weapon);
+    this.views = this.buffers();
+    this.held = this.pressed = 0;
+    this.step(0);
+    this.road = this.track();
+  }
+  stats() {
+    return {
+      laps: [0, 1, 2].map((i) => this.race.lap_time(i)),
+      peak: this.race.top_speed() * 3.6,
+      kos: this.race.knockdowns(),
+    };
   }
   dispose() {
     this.race.free();

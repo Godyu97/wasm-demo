@@ -39,8 +39,8 @@ function Dial() {
             <stop offset="100%" stopColor="#131320" stopOpacity="0" />
           </radialGradient>
           <linearGradient id="rev">
-            <stop offset="12%" stopColor="white" />
-            <stop offset="48%" stopColor="white" />
+            <stop offset="12%" stopColor="#00f0ff" />
+            <stop offset="48%" stopColor="#00f0ff" />
             <stop offset="72%" stopColor="#ffb539" />
             <stop offset="100%" stopColor="#ff4717" />
           </linearGradient>
@@ -74,13 +74,13 @@ function Dial() {
             [x2, y2] = dialPoint(i / 48, i % 4 === 0 ? 89 : 94);
           const [x, y] = dialPoint(i / 48, 78);
           return (
-            <g key={i} fill={i >= 40 ? "#ff6028" : "#fff"}>
+            <g key={i} fill={i >= 40 ? "#ff6028" : "#c5faff"}>
               <line
                 x1={x1}
                 y1={y1}
                 x2={x2}
                 y2={y2}
-                stroke={i >= 40 ? "#ff6028" : "#fff"}
+                stroke={i >= 40 ? "#ff6028" : "#c5faff"}
                 strokeOpacity={i % 4 === 0 ? 1 : 0.58}
                 strokeWidth={i % 4 === 0 ? 2 : 1}
               />
@@ -118,25 +118,33 @@ function Course({ sim }: { sim: Simulation }) {
     const p = i * 7;
     path += (i === 0 ? "M" : "L") + road.table[p].toFixed(1) + " " + road.table[p + 2].toFixed(1) + " ";
   }
+  const x = road.table.filter((_, i) => i % 7 === 0),
+    z = road.table.filter((_, i) => i % 7 === 2);
+  const box = [
+    Math.min(...x) - 70,
+    Math.min(...z) - 70,
+    Math.max(...x) - Math.min(...x) + 140,
+    Math.max(...z) - Math.min(...z) + 140,
+  ];
   return (
-    <svg viewBox="-95 -488 790 870" className="minimap" aria-label="Circuit map">
-      <g transform="rotate(18 300 -55)">
+    <svg viewBox={box.join(" ")} className="minimap" aria-label="Circuit map">
+      <g>
         <path d={path + "Z"} fill="none" stroke="#10101acc" strokeWidth="47" strokeLinejoin="round" />
         <path
           d={path + "Z"}
           fill="none"
-          stroke="#fff"
+          stroke="#c5faff"
           strokeOpacity=".89"
           strokeWidth="20"
           strokeLinejoin="round"
         />
         {names.slice(1).map((name, i) => (
-          <circle key={name} data-id={"r" + i} r="17" fill="#fff" stroke="#0d0c19" strokeWidth="6" />
+          <circle key={name} data-id={"r" + i} r="17" fill="#ff003c" stroke="#0d0c19" strokeWidth="6" />
         ))}
         <path
           data-id="player"
           d="M0 -60 43 39 0 23 -43 39Z"
-          fill="#ff631f"
+          fill="#fcee0a"
           stroke="#151526"
           strokeWidth="10"
           strokeLinejoin="round"
@@ -180,7 +188,7 @@ export function Instruments({
         { gear, rpm } = drivetrain(v);
       const flags = s[HEADER + F.Events];
       const time = s[0];
-      if (lastTick !== time && flags & Signal.Hit) flash = time + 0.4;
+      if (lastTick !== time && flags & Signal.Hit) flash = time + 0.15;
       if (time === 0) flash = 0;
       lastTick = time;
       updateText(elements.pos, String(s[1]));
@@ -194,14 +202,29 @@ export function Instruments({
       fill(elements.health, hp);
       fill(elements.stamina, s[HEADER + F.Stamina]);
       fill(elements.nitro, s[HEADER + F.Nitro]);
-      elements.hurt.style.opacity = String(Math.max(0, flash - time) * 2 + Math.max(0, 35 - hp) * 0.015);
+      elements.hurt.style.opacity = String(
+        s[HEADER + F.Boost] ? 1 : Math.max(0, flash - time) * 6 + Math.max(0, 35 - hp) * 0.015,
+      );
       const weapon = s[HEADER + F.Weapon],
         item = s[HEADER + F.Item];
       if (weapon !== lastWeapon || item !== lastItem) {
+        if (lastWeapon !== -1 && weapon !== lastWeapon) {
+          elements.swap.textContent = ["FIST", "KICK", "CHAIN", "BAT"][weapon];
+          elements.swap.animate(
+            [
+              { opacity: 1, transform: "translateY(8px)" },
+              { opacity: 0, transform: "translateY(-12px)" },
+            ],
+            530,
+          );
+        }
         lastItem = item;
         lastWeapon = weapon;
         onGear(weapon, item);
       }
+      elements.speed.closest(".dash")!.classList.toggle("over", v * 3.6 > 200);
+      elements.hurt.classList.toggle("boosting", !!s[HEADER + F.Boost]);
+      root.current?.classList.toggle("glitch", flash > time);
       const distance = s[HEADER + F.Distance];
       const px = road.sample(distance, 0),
         pz = road.sample(distance, 2);
@@ -255,6 +278,7 @@ export function Instruments({
   return (
     <div ref={root} className="absolute inset-0 pointer-events-none">
       <div className="hurt absolute inset-0" data-id="hurt" />
+      <div className="swap" data-id="swap" />
       <div className="raceStats absolute">
         <div className="flex">
           <div>

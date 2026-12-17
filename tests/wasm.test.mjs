@@ -78,3 +78,35 @@ test("A replay with steering and nitro can beat the seven rivals", () => {
     race.free();
   }
 });
+
+test("Configured races retain their layout, finish all circuits and reset telemetry", () => {
+  const race = new Race();
+  try {
+    for (const id of [0, 1, 2, 0]) {
+      race.configure(id, 3);
+      assert.equal(race.state_size(), 432);
+      assert.equal(race.track_count(), 1536);
+      const read = () =>
+        new Float32Array(memory.buffer, race.state_ptr() + race.current() * 432 * 4, 432);
+      const table = new Float32Array(memory.buffer, race.track_ptr(), 1536 * 7);
+      assert.ok(table.every(Number.isFinite));
+      let state = read();
+      assert.ok(Math.abs(state[2] - [2567.66, 3200, 3800][id]) < 0.1);
+      assert.equal(state[HEADER + 17], 3);
+      for (let i = 0; i < 20000 && !state[4]; i++) {
+        const x = state[HEADER + 10];
+        race.advance(1 / 60, 4 | 16 | (x > 1 ? 1 : x < -1 ? 2 : 0), 0);
+        state = read();
+      }
+      assert.ok(state[4] > 0);
+      assert.ok(Math.abs(state[4] - race.lap_time(0) - race.lap_time(1) - race.lap_time(2)) < 0.001);
+      assert.ok(race.top_speed() > 36);
+      race.reset();
+      assert.equal(race.lap_time(0), 0);
+      assert.equal(race.knockdowns(), 0);
+      assert.equal(read()[HEADER + 17], 3);
+    }
+  } finally {
+    race.free();
+  }
+});

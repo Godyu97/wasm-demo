@@ -65,7 +65,7 @@ void main(){
   gl_FragColor=vec4(c,1.);
 }`;
 
-export function horizon(scene: T.Scene, gl: T.WebGLRenderer) {
+export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number) {
   const rng = random(951);
   const field = new T.DataTexture(
     Uint8Array.from({ length: 65536 }, () => rng() * 256),
@@ -78,6 +78,12 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer) {
   field.minFilter = T.LinearMipMapLinearFilter;
   field.generateMipmaps = field.needsUpdate = true;
   const uniforms = { field: { value: field }, sun: { value: sun }, time: { value: 0 } };
+  const skyColor =
+    id === 2
+      ? "min(vec3(.95),vec3(.07,.09,.24)+vec3(.25,.08,.41)*clouds+vec3(.15,.65,.91)*pow(1.-abs(d.y),12.)+step(.996,n(d.xz*680.)))"
+      : id
+        ? "min(vec3(.5),c*vec3(.045,.09,.32))"
+        : "min(vec3(1.),c*vec3(.71,.17,1.6)+vec3(.01,.02,.068))";
   const dome = new T.Mesh(
     new T.SphereGeometry(1850, 48, 24),
     new T.ShaderMaterial({
@@ -85,7 +91,7 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer) {
       side: T.BackSide,
       depthWrite: false,
       vertexShader,
-      fragmentShader: noise + sky,
+      fragmentShader: noise + sky.replace("vec4(c,1.)", "vec4(" + skyColor + ",1.)"),
     }),
   );
   dome.renderOrder = 100;
@@ -101,19 +107,23 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer) {
     new T.ShaderMaterial({
       uniforms,
       vertexShader,
-      fragmentShader: noise + sea,
+      fragmentShader: noise + sea.replace("vec4(c,1.)", "vec4(min(vec3(1.),c*vec3(.55,.16,1.4)),1.)"),
     }),
   );
   ocean.rotation.x = -Math.PI / 2;
   ocean.renderOrder = 90;
-  const key = new T.DirectionalLight(0xffb071, 3.5);
+  const key = new T.DirectionalLight(0xfb81b0, 1.75);
   key.position.set(-0.58, 0.48, -0.76);
   const rim = new T.DirectionalLight(0xa5bfff, 1.38);
   rim.position.set(0.53, 0.6, 0.35);
   scene.add(dome, ocean, key, rim, new T.HemisphereLight(0xffded5, 0x865580, 1.12));
-  scene.fog = new T.FogExp2(0xf79a89, 0.00355);
+  scene.fog = new T.FogExp2(id ? 0x192348 : 0x653869, 0.005);
   return {
     update(camera: T.Camera, time: number) {
+      ocean.visible = id === 0;
+      key.intensity = id === 2 && Math.sin(time * 1.76) > 0.996 ? 7 : 1.75;
+      if (scene.fog instanceof T.FogExp2)
+        scene.fog.density = 0.005 * Math.exp(-camera.position.y * 0.003);
       dome.position.copy(camera.position);
       ocean.position.set(camera.position.x, 0, camera.position.z);
       uniforms.time.value = time;

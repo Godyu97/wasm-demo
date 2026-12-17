@@ -1,11 +1,9 @@
-use crate::{
-    DT,
-    combat::*,
-    track::{Track, WIDTH},
-};
+use crate::{DT, combat::*, track::Track};
 
 #[derive(Clone, Copy, Default)]
 pub struct Bike {
+    pub height: f32,
+    vy: f32,
     pub s: f32,
     pub x: f32,
     pub speed: f32,
@@ -85,6 +83,10 @@ impl Bike {
         }
         if self.crash > 0. {
             self.crash = (self.crash - dt).max(0.);
+            if self.height > 0. {
+                self.vy -= 6. * dt;
+                self.height = (self.height + self.vy * dt).max(0.);
+            }
             self.speed *= 1. - dt * 2.;
             self.s += self.speed * dt;
             self.boosting = false;
@@ -125,7 +127,11 @@ impl Bike {
         }
 
         let previous = self.steer;
-        let stick = if can_drive { input.steer } else { 0. };
+        let stick = if can_drive {
+            input.steer * if self.height > 0. { 0.35 } else { 1. }
+        } else {
+            0.
+        };
         self.steer += (stick - self.steer) * dt * 12.;
         let v = self.speed;
         let gas = if turbo {
@@ -145,7 +151,10 @@ impl Bike {
         self.slip += (drift - self.slip) * dt * 6.;
         let grip = 1. - 0.77 * self.slip;
         let push = gas * (17.0 - 0.095 * v) + if turbo { 24. } else { 0. };
-        let drag = 1.3 + 0.00266 * v * v + self.slip * 6. + 9.81 * p[5].sin();
+        let drag = 1.3
+            + 0.00266 * v * v
+            + self.slip * 6.
+            + (if track.id == 2 { 6. } else { 9.81 }) * p[5].sin();
         let acc = push - drag - input.brake * 26.;
         self.speed = (v + dt * acc).clamp(0., 83.);
         self.pitch += ((acc * 0.004).clamp(-0.09, 0.07) - self.pitch) * dt * 7.;
@@ -174,10 +183,26 @@ impl Bike {
             * 11.;
         self.s += self.speed * dt * (1. - (self.vx / 42.).powi(2))
             / (1. - curve * self.x).clamp(0.84, 1.16);
-        if self.x.abs() > WIDTH {
+        if track.id == 2 {
+            let next = track.at(self.s);
+            // Integrate along the magnetic road's normal. Launch once at the
+            // crest, using the approach grade over the preceding 12 metres.
+            let crest = p[5] > 0. && next[5] <= 0. && (p[5] - next[5]) * v > 6. * dt;
+            if self.height > 0. || crest {
+                if self.height == 0. {
+                    self.vy = (v * track.at(self.s - 12.)[5].sin()).clamp(0., 6.);
+                }
+                self.vy -= 6. * dt;
+                self.height = (self.height + self.vy * dt).max(0.);
+                if self.height == 0. {
+                    self.pitch = -0.09;
+                }
+            }
+        }
+        if self.x.abs() > track.width {
             let dir = self.x.signum();
             let intensity = (dir * self.vx).max(0.);
-            self.x = dir * (WIDTH - 0.06);
+            self.x = dir * (track.width - 0.06);
             if intensity > 1. && self.stun <= 0. && self.speed > 3. {
                 self.events |= WALL;
                 self.damage(4. + 1.5 * intensity, -dir);

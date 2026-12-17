@@ -1,5 +1,5 @@
 import * as T from "three";
-import { Road } from "../simulation";
+import { Road, Simulation, Field, HEADER, STRIDE, RIDERS } from "../simulation";
 import { Parts, TAU, Triangles, random, texture } from "./geometry";
 import { finishLine } from "./finish";
 import { asphalt } from "./asphalt";
@@ -8,7 +8,7 @@ const white = new T.Color(0xffffff);
 const dark = new T.Color(0x231c2c);
 const grey = new T.Color(0x686677);
 const red = new T.Color(0xdb2a16);
-const amber = new T.Color(0xffa617);
+const amber = new T.Color(0x00f0ff);
 const concrete = new T.Color(0xa6a0a0);
 
 function palmTree(seed: number, mat: T.Material) {
@@ -62,7 +62,7 @@ function palmTree(seed: number, mat: T.Material) {
 
 function cliffs(road: Road, start: number, end: number, rng: () => number, mat: T.Material) {
   const rock = new Triangles();
-  const colors = [0x593948, 0x724143, 0x352635, 0x452f46, 0x68414a, 0x292032].map((c) => new T.Color(c));
+  const colors = [0x292348, 0x372c56, 0x352635, 0x452f46, 0x303351, 0x292032].map((c) => new T.Color(c));
   // Irregular strata, with a low shelf so the edge never exposes the ocean.
   const levels = [
     [-1, 8.6],
@@ -146,10 +146,10 @@ function roadSign() {
   return texture(256, 256, (c) => {
     c.fillStyle = "#0b0b13";
     c.fillRect(0, 0, 256, 256);
-    c.strokeStyle = "#ffb324";
+    c.strokeStyle = "#16fbff";
     c.lineWidth = 7;
     c.strokeRect(4, 4, 248, 248);
-    c.fillStyle = "#ffb310";
+    c.fillStyle = "#00f0ff";
     c.beginPath();
     c.moveTo(24, 16);
     c.lineTo(121, 16);
@@ -180,7 +180,7 @@ function lamp() {
   return group;
 }
 
-export function coast(road: Road) {
+export function coast(road: Road, id: number) {
   const root = new T.Group();
   const rng = random(433);
   const rockMat = new T.MeshLambertMaterial({
@@ -225,17 +225,107 @@ export function coast(road: Road) {
   const segments = 24;
   const chunks: T.Group[] = [];
   const length = road.length / segments;
-  const asphaltMat = asphalt();
-  root.add(city(road, rng), finishLine(road));
+  const { material: asphaltMat, lights, origin, reflection } = asphalt(id);
+  const rain = new T.InstancedMesh(
+    new T.BoxGeometry(0.014, 0.92, 0.014),
+    new T.MeshBasicMaterial({ color: 0x79c8ff, transparent: true, opacity: 0.46 }),
+    1000,
+  );
+  const matrix = new T.Matrix4();
+  for (let i = 0; i < 1000; i++)
+    rain.setMatrixAt(i, matrix.makeTranslation(rng() * 48 - 24, rng() * 26, rng() * 48 - 24));
+  if (id === 2) root.add(rain);
+  root.add(finishLine(road));
+  if (!id) root.add(city(road, rng));
+  const groups = new Map<T.BufferGeometry, { source: T.Mesh; entries: { s: number; m: T.Matrix4 }[] }>();
+  function add(obj: T.Object3D, s: number) {
+    obj.updateMatrixWorld();
+    obj.traverse((o) => {
+      if (o instanceof T.Mesh) {
+        if (!groups.has(o.geometry)) groups.set(o.geometry, { source: o, entries: [] });
+        groups.get(o.geometry)!.entries.push({ s, m: o.matrixWorld.clone() });
+      }
+    });
+  }
+  const towerMap = texture(256, 512, (c) => {
+    c.fillStyle = "#111229";
+    c.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 32; i++)
+      for (let j = 0; j < 12; j++) {
+        c.fillStyle = rng() > 0.72 ? (rng() > 0.5 ? "#24accd" : "#ad407b") : "#20233a";
+        c.fillRect(j * 21 + 3, i * 16, 15, 6);
+      }
+    c.fillStyle = "#0adfff";
+    c.fillRect(0, 0, 2, 512);
+  });
+  const tower = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial({ map: towerMap }));
+  const advert = texture(512, 192, (c) => {
+    c.fillStyle = "#190c28";
+    c.fillRect(0, 0, 512, 192);
+    c.fillStyle = "#ff2578";
+    c.font = "italic 900 88px Arial";
+    c.fillText("VOLT // 07", 28, 114);
+    c.fillStyle = "#00f0ff";
+    c.fillRect(18, 146, 476, 6);
+  });
+  const board = new T.Mesh(
+    new T.PlaneGeometry(12, 4.5),
+    new T.MeshBasicMaterial({ map: advert, color: new T.Color(3, 3, 3), side: T.DoubleSide }),
+  );
+  const arch = new Parts().box([0, 8, 0], [22, 1, 8], 0x18182b);
+  for (const d of [-1, 1]) arch.box([d * 10, 4, 0], [1, 8, 8], 0x131827);
+  const tunnel = arch.mesh(solid),
+    bar = new T.Mesh(
+      new T.BoxGeometry(18, 0.12, 0.24),
+      new T.MeshBasicMaterial({ color: new T.Color(0.1, 3, 5) }),
+    );
+  const hoop = new T.Mesh(
+    new T.TorusGeometry(13, 0.2, 7, 72),
+    new T.MeshBasicMaterial({ color: new T.Color(0.05, 2.7, 4) }),
+  );
+  if (id === 2)
+    for (let s = 68; s < road.length; s += 92) {
+      road.point(s, 0, 3, hoop.position);
+      hoop.rotation.set(road.sample(s, 5), road.yaw(s), 0, "YXZ");
+      add(hoop, s);
+    }
+  for (let s = 10; s < road.length; s += 8) {
+    if (id === 1 && s % 800 > 565) {
+      for (const ob of [tunnel, bar]) {
+        road.point(s, 0, ob === bar ? 7.3 : 0, ob.position);
+        ob.rotation.set(road.sample(s, 5), road.yaw(s), 0, "YXZ");
+        add(ob, s);
+      }
+    }
+    if (s % 80 === 10) {
+      road.point(s, -14, 5, board.position);
+      board.rotation.y = road.yaw(s) + 0.7;
+      add(board, s);
+    }
+    if (id === 1 || s % 48 === 10)
+      for (const d of [-1, 1]) {
+        const h = id === 2 ? 215 : 25 + rng() * 85;
+        road.point(s, d * (id === 1 ? 23 + rng() * 15 : 58 + rng() * 48), h * 0.32 - 12, tower.position);
+        tower.scale.set(id === 2 ? 3 : 9, h, id === 2 ? 3 : 10);
+        tower.rotation.y = road.yaw(s);
+        add(tower, s);
+      }
+  }
+  const surface = new Triangles(),
+    bars = new Triangles(),
+    lit = new Triangles(),
+    signs = new Triangles();
+  const rail = new T.Mesh(
+    new T.BoxGeometry(1, 1, 1),
+    new T.MeshBasicMaterial({ color: new T.Color(0.02, 2, 3) }),
+  );
+  const edge = road.width + 0.9;
+  const boundaries = [0];
   for (let i = 0; i < segments; i++) {
     const start = i * length,
       end = start + length;
-    const chunk = new T.Group(),
-      surface = new Triangles(),
-      bars = new Triangles(),
-      lit = new Triangles(),
-      signs = new Triangles();
-    const point = road.point.bind(road);
+    const chunk = new T.Group();
+    const point = (s: number, x: number, y = 0) => road.point(s, (x * edge) / 8.5, y);
     for (let j = 0; j < 64; j++) {
       const a = start + (j * length) / 64,
         b = a + length / 64;
@@ -260,6 +350,10 @@ export function coast(road: Road) {
             color,
           );
         };
+        rail.position.copy(point((a + b) / 2, side * 8.4, 0.86));
+        rail.rotation.set(road.sample(a, 5), road.yaw((a + b) / 2), 0, "YXZ");
+        rail.scale.set(0.1, 0.045, (b - a) * 1.25);
+        add(rail, a);
         const paint = j % 4 < 2 ? red : concrete;
         strip(8.05, 0.008, 8.5, 0.064, paint);
         strip(8.42, 0.0, 8.42, 0.24, grey);
@@ -299,7 +393,7 @@ export function coast(road: Road) {
       const lamp = pole.clone();
       lamp.position.copy(point(s, 8.94));
       lamp.rotation.y = road.yaw(s);
-      chunk.add(lamp);
+      add(lamp, s);
       const turn = road.sample(s + 15, 6);
       if (Math.abs(turn) > 0.006 || (i === 0 && j === 1)) {
         const side = turn < 0 ? 1 : -1;
@@ -312,7 +406,7 @@ export function coast(road: Road) {
         }
       }
     }
-    for (let j = 0; j < 11; j++) {
+    for (let j = 0; j < (id ? 0 : 11); j++) {
       const s = start + (length * (j + rng() * 0.73)) / 11;
       const side = j % 3 === 0 ? 1 : -1;
       if (side === -1 && rng() < 0.31 && i !== 0) continue;
@@ -328,10 +422,10 @@ export function coast(road: Road) {
         tree.rotation.y = -1.4;
         tree.scale.setScalar(0.65);
       }
-      chunk.add(tree);
+      add(tree, s);
     }
     // Low coastal scrub silhouettes and roadside grasses.
-    for (let j = 0; j < 76; j++) {
+    for (let j = 0; j < (id ? 0 : 76); j++) {
       const s = start + rng() * length,
         side = j % 6 === 0 ? -1 : 1;
       const x = side * (9 + rng() * (side < 0 ? 2.5 : 6)),
@@ -352,19 +446,76 @@ export function coast(road: Road) {
         );
       }
     }
-    chunk.add(
-      surface.mesh(asphaltMat),
-      bars.mesh(solid),
-      lit.mesh(reflect),
-      cliffs(road, start, end, rng, strata),
-    );
-    if (signs.pos.length) chunk.add(signs.mesh(signMat));
+    boundaries.push(bars.pos.length / 3);
+    if (!id) chunk.add(cliffs(road, start, end, rng, strata));
     root.add(chunk);
     chunks.push(chunk);
   }
+  // Repeat the first sections in the index only. A single draw range
+  // can cross the finish line without submitting the entire circuit.
+  const verge = bars.mesh(solid);
+  const total = boundaries[segments];
+  const index = new Uint32Array(total + boundaries[7]);
+  for (let i = 0; i < index.length; i++) index[i] = i % total;
+  verge.geometry.setIndex(new T.BufferAttribute(index, 1));
+  root.add(surface.mesh(asphaltMat), verge, lit.mesh(reflect), signs.mesh(signMat));
+  const instances = Array.from(groups.values(), ({ source, entries }) => {
+    const batch = new T.InstancedMesh(source.geometry, source.material, entries.length);
+    batch.frustumCulled = false;
+    root.add(batch);
+    return { batch, entries };
+  });
+  let last = -999;
   return {
     root,
-    update(s: number) {
+    dispose() {
+      lights.dispose();
+    },
+    update(s: number, tier: number, time: number, sim: Simulation) {
+      reflection.value = tier;
+      if (id === 2) {
+        rain.count = 250 * (tier + 1);
+        road.point(s + 9, 0, -((time * 21) % 12), rain.position);
+      }
+      if (tier > 1) {
+        const pixels = lights.image.data!;
+        pixels.fill(0);
+        origin.value = ((s - 10) * 5) / length;
+        for (let i = 0; i < RIDERS; i++) {
+          const base = HEADER + i * STRIDE;
+          const x = 16 + (16 * sim.now[base + Field.Offset]) / edge;
+          const y = ((road.delta(s, sim.now[base + Field.Distance]) + 9) * 128 * 5) / (length * 3);
+          if (y < 0 || y >= 144) continue;
+          for (let j = 0; j < (tier === 3 ? 16 : 10); j++)
+            for (let k = -4; k <= 4; k++) {
+              const col = Math.floor(x) + k;
+              if (col < 0 || col >= 32) continue;
+              const index = 4 * ((Math.floor(y) - j) * 32 + col);
+              if (index < 0 || index >= pixels.length) continue;
+              pixels[index] = Math.max(pixels[index], 255 * Math.exp(-k * k * 0.28 - j * 0.15));
+              if (j < 5 && Math.abs(k) <= 1) pixels[index + 1] = tier === 3 ? 180 : 120;
+              pixels[index + 2] = sim.now[base + Field.Boost] ? pixels[index] : 28;
+            }
+        }
+        lights.needsUpdate = true;
+      }
+      if (Math.abs(last - s) < 12) return;
+      last = s;
+      const first = Math.floor(road.wrap(s - length) / length);
+      const end = first + 7;
+      verge.geometry.setDrawRange(
+        boundaries[first],
+        boundaries[end % segments] + (end >= segments ? total : 0) - boundaries[first],
+      );
+      for (const { batch, entries } of instances) {
+        let n = 0;
+        for (const e of entries) {
+          const d = road.delta(s, e.s);
+          if (d > -65 && d < 530) batch.setMatrixAt(n++, e.m);
+        }
+        batch.count = n;
+        batch.instanceMatrix.needsUpdate = true;
+      }
       for (let i = 0; i < chunks.length; i++) {
         const gap = road.delta(s, (i + 0.5) * length);
         chunks[i].visible = gap > -length * 0.7 && gap < length * 4.5;

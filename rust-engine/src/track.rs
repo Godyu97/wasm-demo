@@ -21,21 +21,57 @@ const KNOTS: [[f32; 3]; 19] = [
     [0., 16., 92.],
 ];
 pub const SAMPLES: usize = 1536;
-pub const WIDTH: f32 = 7.6;
+const CITY: &[[f32; 3]] = &[
+    [0., 22., 0.],
+    [0., 23., -200.],
+    [65., 30., -290.],
+    [290., 31., -300.],
+    [350., 25., -400.],
+    [425., 22., -490.],
+    [625., 30., -465.],
+    [670., 39., -325.],
+    [570., 28., -210.],
+    [620., 18., -120.],
+    [800., 18., -80.],
+    [820., 22., 155.],
+    [725., 24., 210.],
+    [510., 33., 180.],
+    [410., 34., 270.],
+    [365., 23., 390.],
+    [100., 25., 390.],
+    [0., 20., 290.],
+];
+const SPACE: &[[f32; 3]] = &[
+    [0., 70., 0.],
+    [0., 70., -200.],
+    [0., 95., -310.],
+    [0., 70., -420.],
+    [90., 45., -650.],
+    [400., 65., -720.],
+    [690., 100., -590.],
+    [820., 64., -260.],
+    [800., 70., 50.],
+    [780., 108., 190.],
+    [760., 70., 340.],
+    [620., 40., 580.],
+    [260., 65., 560.],
+    [0., 70., 320.],
+];
 const STEP: usize = 96;
-const SEGMENTS: usize = STEP * KNOTS.len();
 
 // x y z, unit horizontal tangent x z, pitch, signed curvature
 pub type Point = [f32; 7];
 pub struct Track {
+    pub id: u8,
+    pub width: f32,
     pub points: Vec<Point>,
     pub length: f32,
 }
 
-fn spline(u: f32) -> [f32; 3] {
+fn spline(knots: &[[f32; 3]], u: f32) -> [f32; 3] {
     let i = u as usize;
     let t = u.fract();
-    let knot = |offset| KNOTS[(i + KNOTS.len() - 1 + offset) % KNOTS.len()];
+    let knot = |offset| knots[(i + knots.len() - 1 + offset) % knots.len()];
     let [a, b, c, d] = [knot(0), knot(1), knot(2), knot(3)];
     std::array::from_fn(|j| {
         b[j] + 0.5
@@ -46,11 +82,18 @@ fn spline(u: f32) -> [f32; 3] {
     })
 }
 impl Track {
-    pub fn new() -> Self {
-        let mut distances = Vec::with_capacity(SEGMENTS + 1);
+    pub fn new(id: u8) -> Self {
+        let (knots, width, target) = match id {
+            1 => (CITY, 6.9, 3200.),
+            2 => (SPACE, 9., 3800.),
+            _ => (&KNOTS[..], 7.6, 0.),
+        };
+        let segments = STEP * knots.len();
+        let spline = |u| spline(knots, u);
+        let mut distances = Vec::with_capacity(segments + 1);
         let mut length = 0.;
         let mut last = spline(0.);
-        for i in 0..=SEGMENTS {
+        for i in 0..=segments {
             let p = spline(i as f32 / STEP as f32);
             length += (p[0] - last[0]).hypot(p[2] - last[2]).hypot(p[1] - last[1]);
             distances.push(length);
@@ -65,6 +108,14 @@ impl Track {
             }
             let t = (s - distances[i - 1]) / (distances[i] - distances[i - 1]);
             p[..3].copy_from_slice(&spline((i as f32 - 1. + t) / STEP as f32));
+        }
+        if target > 0. {
+            for p in &mut points {
+                for n in &mut p[..3] {
+                    *n *= target / length;
+                }
+            }
+            length = target;
         }
         for i in 0..SAMPLES {
             let (a, b) = (
@@ -84,7 +135,12 @@ impl Track {
             );
             points[i][6] = (a[3] * b[4] - a[4] * b[3]) * SAMPLES as f32 / (length * 6.);
         }
-        Self { points, length }
+        Self {
+            points,
+            length,
+            id,
+            width,
+        }
     }
 
     pub fn at(&self, distance: f32) -> Point {

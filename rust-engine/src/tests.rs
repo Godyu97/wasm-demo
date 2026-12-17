@@ -106,3 +106,66 @@ fn death_respawn_and_finish() {
     a.advance(0.1, GAS, 0);
     assert_eq!(t, a.ticks);
 }
+
+#[test]
+fn tracks_and_flight() {
+    for id in 0..3 {
+        let mut r = Race::new();
+        r.configure(id, 3);
+        assert_eq!(r.track_count(), 1536);
+        assert!((r.track.length - [2567.66, 3200., 3800.][id as usize]).abs() < 0.1);
+        assert_eq!(r.track.at(0.), r.track.at(r.track.length));
+        let mut airborne = false;
+        let mut landed = false;
+        for _ in 0..40000 {
+            let steer = if r.bikes[0].x > 1. {
+                LEFT
+            } else if r.bikes[0].x < -1. {
+                RIGHT
+            } else {
+                0
+            };
+            r.advance(1. / 120., GAS | NITRO | steer, 0);
+            assert!(r.bikes.iter().all(|b| (0.0..=3.0).contains(&b.height)));
+            if r.bikes[0].height > 0.1 {
+                airborne = true;
+            } else if airborne {
+                landed = true;
+            }
+            if r.bikes[0].finish > 0. {
+                break;
+            }
+        }
+        assert_eq!(landed, id == 2);
+        assert!(r.laps.iter().all(|t| *t > 0.));
+        assert!((r.laps.iter().sum::<f32>() - r.bikes[0].finish).abs() < 0.001);
+        assert!(r.top_speed() > 36.);
+        r.reset();
+        assert_eq!(r.bikes[0].weapon, 3);
+        r.bikes[0].item = 3;
+        r.bikes[1].hp = 10.;
+        r.deploy(0);
+        assert_eq!(r.knockdowns(), 1);
+    }
+}
+
+#[test]
+fn vertical_clearance_and_direct_knockdown() {
+    let mut r = Race::new();
+    r.configure(2, 3);
+    r.bikes[0].attack(-1.);
+    r.bikes[0].attack_time = 0.2;
+    r.bikes[0].height = 2.;
+    r.bikes[1].s = 0.;
+    r.bikes[1].x = -2.;
+    r.bikes[1].hp = 20.;
+    r.contacts();
+    assert_eq!(r.bikes[1].hp, 20.);
+    r.boxes[1].s = 0.;
+    r.pickups();
+    assert_eq!(r.bikes[0].item, 0);
+    r.bikes[0].height = 0.;
+    r.contacts();
+    r.contacts();
+    assert_eq!(r.knockdowns(), 1);
+}

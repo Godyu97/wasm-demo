@@ -119,7 +119,7 @@ export function disposeTree(root: T.Object3D) {
     geometries = new Set<T.BufferGeometry>(),
     textures = new Set<T.Texture>();
   root.traverse((o) => {
-    if (o instanceof T.Mesh || o instanceof T.Points || o instanceof T.Sprite) {
+    if (o instanceof T.Mesh || o instanceof T.Line || o instanceof T.Points || o instanceof T.Sprite) {
       if (o instanceof T.InstancedMesh) o.dispose();
       if (!(o instanceof T.Sprite)) geometries.add(o.geometry);
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) materials.add(m);
@@ -131,4 +131,85 @@ export function disposeTree(root: T.Object3D) {
     m.dispose();
   }
   for (const t of textures) t.dispose();
+}
+
+// Pack identical rigid parts across articulated riders. Keep their transforms
+// in the scene graph so weapon endpoints still follow the animated limbs.
+export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
+  const lights = new T.InstancedMesh(
+    new T.PlaneGeometry(),
+    new T.MeshBasicMaterial({
+      map: radial("#ff2110"),
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+    roots.length,
+  );
+  lights.frustumCulled = false;
+  scene.add(lights);
+  const flares: T.Sprite[] = [];
+  const lists = roots.map((root) => {
+    const list: T.Mesh[] = [];
+    root.traverse((o) => {
+      if (o instanceof T.Mesh) list.push(o);
+      if (o instanceof T.Sprite) {
+        flares.push(o);
+        o.visible = false;
+      }
+    });
+    return list;
+  });
+  const batches = lists[0].map((source, j) => {
+    const material = (source.material as T.Material).clone();
+    const geo = source.geometry.clone();
+    const rgb = geo.getAttribute("color");
+    const base = new T.Color(colors[1]);
+    if (rgb) {
+      const mask = new Float32Array(rgb.count);
+      for (let k = 0; k < rgb.count; k++)
+        if (Math.abs(rgb.getY(k) - base.g) < 0.002 && rgb.getZ(k) > 0.99 && rgb.getX(k) < 0.001)
+          mask[k] = 1;
+      geo.setAttribute("paintMask", new T.BufferAttribute(mask, 1));
+      material.onBeforeCompile = (shader: T.WebGLProgramParametersWithUniforms) => {
+        shader.vertexShader =
+          "attribute float paintMask;\n" +
+          shader.vertexShader.replace(
+            "#include <color_vertex>",
+            "#include <color_vertex>\n vColor.rgb=mix(color.rgb,instanceColor,paintMask);",
+          );
+      };
+    }
+    material.forceSinglePass = true;
+    const batch = new T.InstancedMesh(geo, material, roots.length);
+    batch.frustumCulled = false;
+    if (rgb) batch.setColorAt(0, new T.Color());
+    scene.add(batch);
+    for (const list of lists) list[j].layers.disable(0);
+    return batch;
+  });
+  const tints = colors.slice(1).map((x) => new T.Color(x));
+  return () => {
+    lights.count = 0;
+    roots.forEach((root, i) => {
+      if (root.visible) {
+        root.updateMatrixWorld();
+        lights.setMatrixAt(lights.count++, flares[i].matrixWorld);
+      }
+    });
+    lights.instanceMatrix.needsUpdate = true;
+    batches.forEach((b, j) => {
+      let n = 0;
+      lists.forEach((list, i) => {
+        const mesh = list[j];
+        for (let node: T.Object3D | null = mesh; node; node = node.parent) if (!node.visible) return;
+        if (b.geometry.hasAttribute("paintMask")) b.setColorAt(n, tints[i]);
+        b.setMatrixAt(n++, mesh.matrixWorld);
+      });
+      b.count = n;
+      b.visible = n > 0;
+      b.instanceMatrix.needsUpdate = true;
+      if (b.instanceColor) b.instanceColor.needsUpdate = true;
+    });
+  };
 }

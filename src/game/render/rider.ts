@@ -95,8 +95,8 @@ function limb(a: Vec, b: Vec, c: Vec, d: number, leg: boolean, color: string, ma
   return { joint, end };
 }
 
-export function racer(index: number, mat: Finishes) {
-  const bike = motorcycle(index, mat);
+export function racer(index: number, mat: Finishes, paint = colors[index], neon = colors[index]) {
+  const bike = motorcycle(index, mat, paint, neon);
   const { root, chassis } = bike;
   const body = new T.Group(),
     torso = new T.Group(),
@@ -158,6 +158,10 @@ export function racer(index: number, mat: Finishes) {
     wheelRotation = s[0] === 0 ? 0 : (wheelRotation - (dt * speed) / 0.36) % 6.283185;
     bike.front.rotation.x = bike.back.rotation.x = wheelRotation;
     bike.front.rotation.y = -s[base + F.Steering] * 0.095;
+    bike.contact.position.y = Math.min(
+      0,
+      sim.road.sample(sim.value(F.Distance, index), 1) - root.position.y,
+    );
     bike.contact.rotation.x = -sim.value(F.Pitch, index);
     bike.glow.scale.x = boost ? 1.1 : 0.87;
     bike.flames.visible = boost > 0;
@@ -214,5 +218,13 @@ export function racer(index: number, mat: Finishes) {
       }
     }
   }
-  return { root, update };
+  return {
+    root,
+    update,
+    chassis,
+    contact: bike.contact,
+    tip(side: number, w: number) {
+      return w > 1 ? gear[w - 2] : (w ? legs : arms)[side === 1 ? 1 : 0].end;
+    },
+  };
 }

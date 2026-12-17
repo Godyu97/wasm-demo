@@ -55,5 +55,6 @@ export function finishLine(road: Road) {
   gate.add(line, flag);
   road.point(-4.5, 0, 0, gate.position);
   gate.rotation.y = road.yaw(-4.5);
+  gate.scale.x = (road.width + 0.9) / 8.5;
   return gate;
 }

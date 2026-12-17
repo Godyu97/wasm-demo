@@ -22,6 +22,13 @@ export class Race {
         return ret;
     }
     /**
+     * @param {number} track_id
+     * @param {number} weapon_id
+     */
+    configure(track_id, weapon_id) {
+        wasm.race_configure(this.__wbg_ptr, track_id, weapon_id);
+    }
+    /**
      * @returns {number}
      */
     current() {
@@ -30,6 +37,21 @@ export class Race {
     }
     grid_weapon() {
         wasm.race_grid_weapon(this.__wbg_ptr);
+    }
+    /**
+     * @returns {number}
+     */
+    knockdowns() {
+        const ret = wasm.race_knockdowns(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} index
+     * @returns {number}
+     */
+    lap_time(index) {
+        const ret = wasm.race_lap_time(this.__wbg_ptr, index);
+        return ret;
     }
     constructor() {
         const ret = wasm.race_new();
@@ -53,6 +75,13 @@ export class Race {
     state_size() {
         const ret = wasm.race_state_size(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    top_speed() {
+        const ret = wasm.race_top_speed(this.__wbg_ptr);
+        return ret;
     }
     /**
      * @returns {number}

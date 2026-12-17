@@ -62,7 +62,7 @@ pub fn pilot(
     if urgency > 0. {
         aim = b.x + evade * (1.8 + urgency);
     }
-    let steer = ((aim.clamp(-5.9, 5.9) - b.x) * 0.38 - b.vx * 0.095
+    let steer = ((aim.clamp(1.7 - track.width, track.width - 1.7) - b.x) * 0.38 - b.vx * 0.095
         + curve * b.speed * b.speed * 0.019)
         .clamp(-1., 1.);
     let boost = gap > 15. && b.nitro > 18. && curve.abs() < 0.009 && (time * 1.3 + id).sin() > 0.;

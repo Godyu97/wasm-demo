@@ -1,10 +1,11 @@
 "use client";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber/legacy";
 import { PerspectiveCamera } from "@react-three/drei/core/PerspectiveCamera";
 import { EffectComposer, ToneMapping, Bloom } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { PerspectiveCamera as Camera } from "three";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { garage } from "./render/garage";
 import { buildScene } from "./render/scene";
 import { Lens } from "./render/effects";
 import type { Session } from "./session";
@@ -15,38 +16,80 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
     setDpr = useThree((s) => s.setDpr);
   const stage = useRef<ReturnType<typeof buildScene> | null>(null);
   const lens = useMemo(() => new Lens(), []);
+  const { track, body, lights, quality: cap } = session.config,
+    showroom = session.showroom;
+  const [penalty, setPenalty] = useState(0);
+  const tier = Math.max(0, cap - penalty);
+  const maxDpr = [0.85, 1, 1.35, 1.75][tier];
   const performanceWindow = useRef({
     elapsed: 0,
     count: 0,
     dpr: Math.min(1.35, window.devicePixelRatio),
     started: false,
+    slow: 0,
+    fast: 0,
   });
   useEffect(() => {
+    const monitor = performanceWindow.current;
+    monitor.dpr = Math.min(window.devicePixelRatio, maxDpr, penalty ? monitor.dpr : Infinity);
+    setDpr(monitor.dpr);
+  }, [maxDpr, penalty, setDpr]);
+  useEffect(() => {
+    const prior = gl.info.autoReset;
+    Object.assign(gl.info, { autoReset: false });
+    return () => {
+      Object.assign(gl.info, { autoReset: prior });
+    };
+  }, [gl]);
+  useEffect(() => {
+    lens.reset();
+    performanceWindow.current.started = false;
+
     const frame = requestAnimationFrame(() => {
-      stage.current = buildScene(scene, gl, session, lens);
+      stage.current = showroom ? garage(scene, gl, session) : buildScene(scene, gl, session, lens);
     });
     return () => {
       cancelAnimationFrame(frame);
       stage.current?.dispose();
       stage.current = null;
     };
-  }, [session, gl, scene, lens]);
+  }, [session, gl, scene, lens, showroom, track, body, lights, setDpr]);
   useFrame(({ camera }, dt) => {
-    if (!stage.current) return;
-    stage.current.frame(camera as Camera, dt);
+    if (!stage.current || session.showroom !== showroom) return;
+    gl.domElement.setAttribute("data-calls", String(gl.info.render.calls));
+    gl.info.reset();
+    session.quality(tier);
+    if (!showroom) (camera as Camera).clearViewOffset();
+    stage.current.frame(camera as Camera, performanceWindow.current.started ? dt : 0);
     const quality = performanceWindow.current;
     if (!quality.started) {
       quality.started = true;
+      gl.compile(scene, camera);
       ready();
+      return;
     }
     if (session.mode !== "racing") return;
     quality.elapsed += dt;
     quality.count++;
-    if (quality.elapsed > 1.65) {
+    if (quality.elapsed > 1) {
       const fps = quality.count / quality.elapsed;
+      quality.slow = fps < 58 ? quality.slow + 1 : 0;
+      quality.fast = fps >= 59 ? quality.fast + 1 : 0;
+      if (quality.slow >= 2 && quality.dpr <= 0.69 && tier > 0) {
+        setPenalty(cap - tier + 1);
+        quality.slow = 0;
+      }
+      if (quality.fast >= 6 && penalty) {
+        setPenalty(penalty - 1);
+        quality.fast = 0;
+      }
       const next = Math.max(
         0.68,
-        Math.min(window.devicePixelRatio, 1.35, quality.dpr + (fps < 54 ? -0.12 : fps > 66 ? 0.06 : 0)),
+        Math.min(
+          window.devicePixelRatio,
+          maxDpr,
+          quality.dpr + (quality.slow >= 2 ? -0.1 : quality.fast >= 4 ? 0.05 : 0),
+        ),
       );
       if (next !== quality.dpr) {
         quality.dpr = next;
@@ -62,9 +105,9 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
         <primitive object={lens} />
         <Bloom
           mipmapBlur
-          levels={5}
+          levels={2 + tier}
           radius={0.66}
-          intensity={0.32}
+          intensity={0.53}
           luminanceThreshold={1.05}
           luminanceSmoothing={0.36}
         />

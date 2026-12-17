@@ -18,7 +18,7 @@ pub struct Slick {
 impl Race {
     pub fn deploy(&mut self, i: usize) {
         let b = &mut self.bikes[i];
-        if b.item == 0 || b.cooldown > 0. || b.stun > 0. || b.crash > 0. {
+        if b.height < 1.5 && b.item == 0 || b.cooldown > 0. || b.stun > 0. || b.crash > 0. {
             return;
         }
         let kind = b.item;
@@ -46,6 +46,9 @@ impl Race {
                     }
                     if self.track.delta(s, r.s).hypot(r.x - x) < 17. {
                         r.damage(16., (r.x - x).signum() * 4.);
+                        if i == 0 && r.crash > 0. {
+                            self.kos += 1;
+                        }
                         r.stun = 0.76;
                         r.turbo = 0.;
                         r.speed *= 0.8;
@@ -67,7 +70,8 @@ impl Race {
                 continue;
             }
             for b in &mut self.bikes {
-                if b.item == 0
+                if b.height < 1.5
+                    && b.item == 0
                     && b.crash == 0.
                     && (b.x - p.x).abs() < 1.35
                     && self.track.delta(b.s, p.s).abs() < 1.3
@@ -86,7 +90,8 @@ impl Race {
             }
             o.life = (o.life - DT).max(0.);
             for (j, b) in self.bikes.iter_mut().enumerate() {
-                if j != i
+                if b.height < 0.1
+                    && j != i
                     && b.crash == 0.
                     && b.shield == 0.
                     && (b.x - o.x).abs() < 1.65

@@ -29,6 +29,10 @@ const ACTION: u32 = 256;
 #[wasm_bindgen]
 pub struct Race {
     track: Track,
+    weapon: usize,
+    laps: [f32; LAPS],
+    peak: f32,
+    kos: u32,
     bikes: [Bike; N],
     boxes: [Pickup; BOXES],
     oil: [Slick; N],
@@ -52,7 +56,11 @@ impl Race {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         let mut r = Self {
-            track: Track::new(),
+            track: Track::new(0),
+            weapon: 0,
+            laps: [0.; LAPS],
+            peak: 0.,
+            kos: 0,
             bikes: std::array::from_fn(Bike::grid),
             boxes: [Pickup::default(); BOXES],
             oil: [Slick::default(); N],
@@ -67,8 +75,28 @@ impl Race {
         r.reset();
         r
     }
+    pub fn configure(&mut self, track_id: u8, weapon_id: u8) {
+        if self.track.id != track_id {
+            self.track = Track::new(track_id.min(2));
+        }
+        self.weapon = weapon_id as usize % MOVES.len();
+        self.reset();
+    }
+    pub fn lap_time(&self, index: usize) -> f32 {
+        self.laps.get(index).copied().unwrap_or_default()
+    }
+    pub fn knockdowns(&self) -> u32 {
+        self.kos
+    }
+    pub fn top_speed(&self) -> f32 {
+        self.peak
+    }
     pub fn reset(&mut self) {
         self.bikes = std::array::from_fn(Bike::grid);
+        self.bikes[0].weapon = self.weapon;
+        self.laps.fill(0.);
+        self.kos = 0;
+        self.peak = self.bikes[0].speed;
         self.boxes = std::array::from_fn(|i| Pickup {
             s: 92. + (i / 3) as f32 * self.track.length / (BOXES / 3) as f32,
             x: (i % 3) as f32 * 4.5 - 4.5,
@@ -176,6 +204,13 @@ impl Race {
             };
             b.fight();
             b.integrate(&self.track, input, time);
+            if i == 0 {
+                self.peak = self.peak.max(b.speed);
+                let lap = (old[0].s / self.track.length) as usize;
+                if lap < LAPS && b.s >= self.track.length * (lap + 1) as f32 {
+                    self.laps[lap] = time - self.laps[..lap].iter().sum::<f32>();
+                }
+            }
             if b.s >= self.track.length * LAPS as f32 && b.finish == 0. {
                 b.finish = time;
             }
@@ -204,7 +239,7 @@ impl Race {
                     continue;
                 }
                 let dz = self.track.delta(a.s, b.s);
-                if dz.abs() > 2.7 {
+                if (a.height - b.height).abs() > 1. || dz.abs() > 2.7 {
                     continue;
                 }
                 let dx = b.x - a.x;
@@ -214,6 +249,9 @@ impl Race {
                         m.damage * if i == 0 { 1. } else { 0.68 },
                         a.attack_side * m.impulse,
                     );
+                    if i == 0 && b.crash > 0. {
+                        self.kos += 1;
+                    }
                     self.bikes[i].connected = true;
                     self.bikes[i].events |= STRIKE;
                     if (i == 0 || j == 0) && a.weapon >= 2 {
@@ -252,7 +290,7 @@ impl Race {
             self.bikes[0].finish,
             BOXES as f32,
             self.freeze,
-            track::WIDTH,
+            self.track.width,
         ]);
         for (i, b) in self.bikes.iter().enumerate() {
             let [x, y, z, tx, tz, pitch, _] = self.track.at(b.s);
@@ -261,7 +299,7 @@ impl Race {
             let n = HEADER + i * STRIDE;
             state[n..n + STRIDE].copy_from_slice(&[
                 x - tz * b.x,
-                y,
+                y + b.height,
                 z + tx * b.x,
                 cy * sx,
                 sy * cx,

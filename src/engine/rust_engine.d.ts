@@ -5,12 +5,16 @@ export class Race {
     free(): void;
     [Symbol.dispose](): void;
     advance(seconds: number, held: number, pressed: number): number;
+    configure(track_id: number, weapon_id: number): void;
     current(): number;
     grid_weapon(): void;
+    knockdowns(): number;
+    lap_time(index: number): number;
     constructor();
     reset(): void;
     state_ptr(): number;
     state_size(): number;
+    top_speed(): number;
     track_count(): number;
     track_ptr(): number;
 }
@@ -21,12 +25,16 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_race_free: (a: number, b: number) => void;
     readonly race_advance: (a: number, b: number, c: number, d: number) => number;
+    readonly race_configure: (a: number, b: number, c: number) => void;
     readonly race_current: (a: number) => number;
     readonly race_grid_weapon: (a: number) => void;
+    readonly race_knockdowns: (a: number) => number;
+    readonly race_lap_time: (a: number, b: number) => number;
     readonly race_new: () => number;
     readonly race_reset: (a: number) => void;
     readonly race_state_ptr: (a: number) => number;
     readonly race_state_size: (a: number) => number;
+    readonly race_top_speed: (a: number) => number;
     readonly race_track_count: (a: number) => number;
     readonly race_track_ptr: (a: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;

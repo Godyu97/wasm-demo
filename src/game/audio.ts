@@ -9,6 +9,16 @@ export function drivetrain(speed: number) {
 export class Synth {
   private context = new AudioContext();
   private master = this.context.createGain();
+  private music = this.context.createGain();
+  private effects = this.context.createGain();
+  private motor = this.context.createGain();
+  private beat = 0;
+  private next = 0;
+  mix(vol: number[]) {
+    [this.motor, this.music, this.effects].forEach((bus, i) =>
+      bus.gain.setTargetAtTime(Math.min(1, vol[i] / 100), this.context.currentTime, 0.035),
+    );
+  }
   private engine = this.context.createGain();
   private wind = this.context.createGain();
   private skid = this.context.createGain();
@@ -18,11 +28,12 @@ export class Synth {
     const c = this.context;
     this.master.gain.value = this.engine.gain.value = this.wind.gain.value = this.skid.gain.value = 0;
     const compressor = c.createDynamicsCompressor();
+    for (const bus of [this.music, this.effects, this.motor]) bus.connect(this.master);
     this.master.connect(compressor).connect(c.destination);
     const low = c.createBiquadFilter();
     low.type = "lowpass";
     low.frequency.value = 870;
-    this.engine.connect(low).connect(this.master);
+    this.engine.connect(low).connect(this.motor);
     const wave = c.createPeriodicWave(
       new Float32Array(10),
       new Float32Array([0, 1, 0.51, 0.27, 0.36, 0.1, 0.18, 0.11, 0.08, 0.025]),
@@ -49,14 +60,14 @@ export class Synth {
     filter.type = "bandpass";
     filter.frequency.value = freq;
     filter.Q.value = q;
-    source.connect(filter).connect(volume).connect(this.master);
+    source.connect(filter).connect(volume).connect(this.motor);
     source.start();
   }
   private burst(from: number, to: number, duration: number, volume: number, noise = false) {
     const c = this.context,
       t = c.currentTime;
     const gain = c.createGain();
-    gain.connect(this.master);
+    gain.connect(this.effects);
     gain.gain.setValueAtTime(volume, t);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
     if (noise) {
@@ -83,6 +94,33 @@ export class Synth {
     if (on) void this.context.resume();
     this.master.gain.setTargetAtTime(on ? 0.58 : 0, this.context.currentTime, 0.035);
   }
+  private percussion(at: number, step: number, intensity: number) {
+    const c = this.context;
+    const env = c.createGain();
+    env.connect(this.music);
+    if (step % 4 === 0) {
+      const kick = c.createOscillator();
+      kick.frequency.setValueAtTime(138, at);
+      kick.frequency.exponentialRampToValueAtTime(42, at + 0.085);
+      env.gain.setValueAtTime(0.34, at);
+      env.gain.exponentialRampToValueAtTime(0.001, at + 0.22);
+      kick.connect(env);
+      kick.start(at);
+      kick.stop(at + 0.24);
+    } else {
+      const hat = c.createBufferSource(),
+        eq = c.createBiquadFilter();
+      hat.buffer = this.noise;
+      eq.type = "highpass";
+      eq.frequency.value = 5100;
+      env.gain.setValueAtTime(step % 2 ? 0.024 + 0.035 * intensity : 0.08, at);
+      env.gain.exponentialRampToValueAtTime(0.001, at + 0.065);
+      hat.connect(eq).connect(env);
+      hat.start(at);
+      hat.stop(at + 0.07);
+    }
+  }
+  private intensity = 0;
   update(sim: Simulation) {
     const s = sim.now,
       t = this.context.currentTime;
@@ -90,6 +128,26 @@ export class Synth {
       rpm = drivetrain(v).rpm,
       boost = s[HEADER + F.Boost];
     const flags = s[HEADER + F.Events];
+    if (flags & (Signal.Strike | Signal.Hit | Signal.Shock)) this.intensity = t + 1.5;
+    const intensity = Math.max(0, (this.intensity - t) / 1.5);
+    if (this.next < t) this.next = t;
+    while (this.next < t + 0.1) {
+      const n = this.beat++,
+        root = [55, 41.203, 49, 36.708][Math.floor(n / 16) % 4];
+      const osc = this.context.createOscillator(),
+        gain = this.context.createGain(),
+        filter = this.context.createBiquadFilter();
+      this.percussion(this.next, n, intensity);
+      osc.type = n % 2 ? "triangle" : "sawtooth";
+      osc.frequency.value = root * (n % 2 ? [4, 6, 8, 12][(n >> 1) % 4] : 1);
+      filter.frequency.value = 260 + v * 9 + boost * 1600 + intensity * 1050;
+      gain.gain.setValueAtTime(0.18, this.next);
+      gain.gain.exponentialRampToValueAtTime(0.001, this.next + 0.32);
+      osc.connect(filter).connect(gain).connect(this.music);
+      osc.start(this.next);
+      osc.stop(this.next + 0.35);
+      this.next += 15 / (102 + v * 0.32 + boost * 10);
+    }
     for (let i = 0; i < 3; i++) {
       this.voices[i].frequency.setTargetAtTime((37 + rpm * 126) * [0.5, 1, 1.013][i], t, 0.036);
     }
