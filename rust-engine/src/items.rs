@@ -18,7 +18,7 @@ pub struct Slick {
 impl Race {
     pub fn deploy(&mut self, i: usize) {
         let b = &mut self.bikes[i];
-        if b.height < 1.5 && b.item == 0 || b.cooldown > 0. || b.stun > 0. || b.crash > 0. {
+        if b.item == 0 || b.cooldown > 0. || b.stun > 0. || b.crash > 0. {
             return;
         }
         let kind = b.item;

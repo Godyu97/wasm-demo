@@ -100,13 +100,13 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
   const { root, chassis } = bike;
   const body = new T.Group(),
     torso = new T.Group(),
-    head = helmet(colors[index], mat, index === 0);
+    head = helmet(paint, mat, index === 0);
   const pelvis = new Parts().oval([0, 0.954, 0.249], [0.261, 0.147, 0.238], black);
   pelvis.rod([0, 1.006, 0.224], [0, 1.057, 0.212], 0.226, gray, 0.221);
   body.add(torso, pelvis.mesh(mat.leather));
   chassis.add(body);
   torso.position.set(0, 1.003, 0.205);
-  torso.add(jacket(index, mat), head);
+  torso.add(jacket(index, mat, paint), head);
   head.position.set(0, 0.729, -0.05);
   type Limb = ReturnType<typeof limb> & { d: number };
   const arms: Limb[] = [],
@@ -118,7 +118,7 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
       [d * -0.045, -0.063, -0.437],
       d,
       false,
-      colors[index],
+      paint,
       mat,
     );
     const leg = limb(
@@ -127,7 +127,7 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
       [d * 0.022, -0.332, 0.385],
       d,
       true,
-      colors[index],
+      paint,
       mat,
     );
     arms.push({ ...arm, d });
@@ -139,14 +139,14 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
   const hand = new T.Vector3();
   const base = HEADER + STRIDE * index;
   let wheelRotation = 0;
-  function update(sim: Simulation, dt: number, time: number) {
+  function update(sim: Simulation, dt: number, time: number, launch = 0) {
     const s = sim.now;
     sim.pose(index, root.position, root.quaternion);
     const lean = sim.value(F.Lean, index),
       side = s[base + F.Side],
       phase = s[base + F.Phase];
     const w = s[base + F.Weapon],
-      boost = s[base + F.Boost],
+      boost = s[base + F.Crash] ? 0 : s[base + F.Boost],
       speed = s[base + F.Speed],
       stun = s[base + F.Stun];
     const crash = s[base + F.Crash],
@@ -166,7 +166,15 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
     bike.glow.scale.x = boost ? 1.1 : 0.87;
     bike.flames.visible = boost > 0;
     if (boost)
-      for (const jet of bike.flames.children) jet.scale.z = 0.78 + 0.14 * Math.sin(time * 67 + index);
+      for (const jet of bike.flames.children) {
+        jet.scale.z =
+          (index ? 1.24 : 1.72) + launch * 0.86 + 0.12 * Math.sin(time * 48 + jet.position.x);
+      }
+    if (bike.tail) {
+      bike.tail.color.setHex(boost ? 0x19aaff : 0xff1910);
+      bike.tail.intensity = boost ? 3.7 + 3 * launch : 0.85;
+      bike.tail.distance = boost ? 3.9 : 2.1;
+    }
     body.position.set(0, Math.sin(time * 22) * 0.005, 0);
     body.rotation.set(0, 0, -lean * 0.085 - dir * stun * 0.59);
     if (crash) {
@@ -222,6 +230,7 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
     root,
     update,
     chassis,
+    exhaust: bike.flames,
     contact: bike.contact,
     tip(side: number, w: number) {
       return w > 1 ? gear[w - 2] : (w ? legs : arms)[side === 1 ? 1 : 0].end;

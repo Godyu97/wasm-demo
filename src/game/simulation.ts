@@ -50,6 +50,8 @@ export const enum Signal {
   Oil = 128,
   Swing = 256,
   Boost = 512,
+  BumpLeft = 1024,
+  BumpRight = 2048,
 }
 export const enum Control {
   Left = 1,

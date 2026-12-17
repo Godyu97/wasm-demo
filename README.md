@@ -64,6 +64,8 @@ Select any driving or combat action to capture a key. Escape cancels recording. 
 
 The default is High on desktop and Medium for coarse pointers. Sustained slow frames lower internal resolution first, then effect quality. The selected ceiling is restored gradually as frame times recover. The HUD stays at display resolution.
 
+The chase camera looks into corners and banks with the rider. Nitro widens the view, brightens the twin exhausts and lights the road. The operating system's reduced motion preference softens the camera movement, blur and impact effects.
+
 ## Project structure
 
 ```text
@@ -111,22 +113,29 @@ The default is High on desktop and Medium for coarse pointers. Sustained slow fr
 │   │   ├── instruments.tsx Map, tags, telemetry and gauges
 │   │   ├── game.css        Responsive HUD styling
 │   │   └── render/
-│   │       ├── scene.ts    Chase camera, effects and animation clock
+│   │       ├── scene.ts    Race scene and animation clock
+│   │       ├── chase.ts    Bend preview, bank, boost and landing response
+│   │       ├── art.ts      Stage texture loading, decoded image cache and fallbacks
 │   │       ├── garage.ts   Showroom and holographic circuit preview
 │   │       ├── geometry.ts Mesh batching and resource disposal
 │   │       ├── horizon.ts  Sky, water and environment lighting
 │   │       ├── coast.ts    Track mesh, cliffs, palms, skyline and barriers
+│   │       ├── architecture.ts Facades, towers, signs and flight rings
 │   │       ├── finish.ts   Finish gantry and painted checkers
 │   │       ├── asphalt.ts  Road wear, normal and roughness maps
+│   │       ├── bodywork.ts Fairings, windscreen, lighting and tail
+│   │       ├── livery.ts   Paint graphics, carbon weave, tire and brake textures
 │   │       ├── motorcycle.ts
 │   │       ├── rider.ts    Helmet and articulated rider
-│   │       └── effects.ts  Particles, pickups and camera effects
+│   │       ├── impact.ts   Contact flashes, sparks, debris and tire spray
+│   │       └── effects.ts  Lens effects, airflow, pickups and trails
 │   ├── components/         Existing lab components
 │   ├── lib/                Existing lab loader
 │   └── wasm/               Existing lab WASM module
 ├── tests/wasm.test.mjs
+├── docs/moto-art.md       Art direction, asset credits and generation prompts
 ├── docs/wasm-lab.md
-├── public/                 Existing lab artwork
+├── public/moto/            Local WebP textures for the garage and races
 └── rust-wasm/              Existing lab Rust crate
 ```
 
@@ -147,7 +156,9 @@ The two alternating snapshots live in WASM linear memory. `state_ptr()` returns 
 
 The bike field order is defined in `Field` in `src/game/simulation.ts` and written by `Race::write_state`. World positions use metres, speeds use metres per second, rotations use XYZW quaternions and timers use seconds. The renderer interpolates positions, slerps rotations, and uses discrete events from the newest snapshot. The road, AI, minimap and camera share the same table of 1,536 samples.
 
-All in-race models, maps, scenery and audio are generated locally. The HUD uses Tailwind, locally bundled Barlow fonts and Lucide icons. The post-processing chain uses ACES filmic tone mapping, multiscale bloom, a vignette, radial speed blur and impact color separation. The canvas adjusts its internal resolution under load. The DOM HUD stays at display resolution.
+The event mask includes `BumpLeft` (1024) and `BumpRight` (2048). They indicate the contact side on each bike when riders close at speed. Sustained contact emits once per pair until the riders separate. These cosmetic events leave health and hit-stop unchanged.
+
+The bikes and circuits combine procedural geometry and Canvas graphics with locally bundled WebP textures. The garage preloads the selected circuit. See the [art direction, sources and prompts](docs/moto-art.md) for details. Audio is synthesized in the browser. The HUD uses Tailwind, locally bundled Barlow fonts and Lucide icons. The post-processing chain uses ACES filmic tone mapping, multiscale bloom, a vignette, radial speed blur and impact color separation. The canvas adjusts its internal resolution under load. The DOM HUD stays at display resolution.
 
 ## Verification
 
@@ -164,7 +175,7 @@ The tests cover fixed-step consistency, short inputs, attack timing, hit-stop, i
 
 The previous lab and arena remain available at [the lab](http://localhost:3456/lab) and [the arena](http://localhost:3456/arena). Use `pnpm build:lab` to rebuild their separate module. See [WASM lab documentation](docs/wasm-lab.md).
 
-### Browser measurements
+### Browser measurements before the texture update
 
 Production build, headless Chrome with ANGLE Vulkan on Intel UHD 770 (RPL-S), 1920 × 1080 CSS viewport, device scale 1, High ceiling and adaptive quality. Each run held W, K and L from the start, warmed up for five seconds and sampled animation frames for 60 seconds. The last column is the internal canvas width at the end of the sample. The HUD remained at viewport resolution.
 

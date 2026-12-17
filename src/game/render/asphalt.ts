@@ -1,109 +1,110 @@
 import * as T from "three";
-import { random, texture } from "./geometry";
+import type { Artwork } from "./art";
+import { random, texture, TAU } from "./geometry";
 
-export function asphalt(id: number) {
+// A tile covers the full carriageway. R = wear, G = roughness, B = road paint.
+// The finer aggregate and its normals repeat independently of the markings.
+function roadMask() {
   const rng = random(4523);
-  const size = 1024,
-    count = size * size;
-  const heights = new Float32Array(count);
-  const normal = new Uint8Array(count * 4),
-    rough = new Uint8Array(count * 4);
-  const diffuse = texture(size, size, (ctx) => {
+  const size = 512;
+  const mask = texture(size, size, (ctx) => {
     const image = ctx.createImageData(size, size);
-    for (let i = 0; i < count; i++) {
-      const x = i % size,
-        y = Math.floor(i / size);
-      const grain = rng() + rng() + rng() - 1.5;
-      const groove =
-        Math.sin(x * 5.61) * Math.sin(x * 2.19) * 3 + Math.sin(x * 0.16 + Math.sin(y * 0.01)) * 1.5;
-      const tires = Math.cos(((x - size / 2) * Math.PI) / 163) ** 6;
-      const wear = 5 * Math.sin(x * 0.019) * Math.sin(y * 0.024) + groove - tires * 6;
-      const grit = grain * 32 + (rng() < 0.025 ? 28 : 0);
-      const light = 48 + grit + wear;
-      heights[i] = grit + groove;
-      image.data.set([light - 4, light - 1, light + 9, 255], i * 4);
-      const wet = Math.min(
-        1,
-        Math.max(
-          0,
-          0.6 +
-            Math.sin(x * 0.017 + Math.cos(y * 0.023)) * Math.cos(y * 0.012 + x * 0.004) +
-            grain * 0.12,
-        ),
+    const grid = Float32Array.from({ length: 64 * 64 }, () => rng());
+    function noise(x: number, y: number, period: number) {
+      const i = Math.floor(x),
+        j = Math.floor(y);
+      const at = (a: number, b: number) => grid[(b % period) * 64 + (a % period)];
+      const u = T.MathUtils.smoothstep(x - i, 0, 1);
+      const v = T.MathUtils.smoothstep(y - j, 0, 1);
+      return T.MathUtils.lerp(
+        T.MathUtils.lerp(at(i, j), at(i + 1, j), u),
+        T.MathUtils.lerp(at(i, j + 1), at(i + 1, j + 1), u),
+        v,
       );
-      rough.set([0, 150 - wet * 125, 50 + wet * 160, 255], i * 4);
+    }
+    for (let y = 0; y < size; y++) {
+      const t = y / size;
+      const drift = 0.012 * Math.sin(t * TAU);
+      for (let x = 0; x < size; x++) {
+        const s = x / size;
+        const wet =
+          noise(8 * s, 8 * t, 8) * 0.6 +
+          noise(16 * s, 16 * t, 16) * 0.28 +
+          noise(64 * s, 64 * t, 64) * 0.12;
+        const tracks = Math.abs(Math.cos((s * 3 + drift) * TAU));
+        const rubber = Math.exp(-((tracks - 0.6) ** 2) * 46);
+        const scuff = rng() * 0.16 + 0.035 * Math.sin(x * 1.4) + 0.04 * Math.cos(x * 0.77);
+        const edge = T.MathUtils.smoothstep(Math.min(s, 1 - s), 0, 0.12);
+        const margin = Math.min(x, size - 1 - x);
+        const stripe = Math.abs(margin - 24) <= 2 || (Math.abs(margin - 175) <= 2 && y % 256 < 89);
+        const paint = stripe ? Math.min(1, 0.76 + rng() * 0.35) : 0;
+        const gloss = T.MathUtils.smoothstep(wet + scuff * 0.32 + rubber * 0.08, 0.36, 0.74);
+        const i = (y * size + x) * 4;
+        image.data[i] = (0.66 - rubber * 0.21 - gloss * 0.14 + scuff) * (0.43 + edge * 0.57) * 255;
+        image.data[i + 1] = 158 - gloss * 116 + scuff * 48 + paint * 24;
+        image.data[i + 2] = paint * 255;
+        image.data[i + 3] = 255;
+      }
     }
     ctx.putImageData(image, 0, 0);
-    for (let j = 0; j < 1200; j++) {
-      ctx.fillStyle = rng() > 0.5 ? "#0b0b1a25" : "#b89c9d22";
-      ctx.fillRect(rng() * size, rng() * size, rng() * 2 + 0.25, rng() * 110);
+    // Three short shoulder marks give the eye a repeating distance cue.
+    // Paint them into the road mask so they inherit the asphalt's shading.
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#a794ed";
+    for (const side of [-1, 1]) {
+      const edge = side === 1 ? 0 : size;
+      for (const y of [134, 154, 174]) {
+        ctx.beginPath();
+        ctx.moveTo(edge + side * 33, y);
+        ctx.lineTo(edge + side * 44, y + 10);
+        ctx.stroke();
+      }
     }
-    for (let j = 0; j < 8; j++) {
-      let x = rng() * size,
-        y = rng() * size;
-      ctx.lineWidth = 0.5 + rng() * 2;
-      ctx.strokeStyle = "#13121bac";
+    ctx.scale(size / 1024, size / 1024);
+    ctx.strokeStyle = "#121d0066";
+    for (let j = 0; j < 14; j++) {
+      let x = rng() * 1024,
+        y = rng() * 1024;
+      ctx.lineWidth = 0.6 + rng() * 1.9;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      const angle = rng() * 3;
-      for (let k = 0; k < 42; k++) {
+      const angle = rng() * TAU;
+      for (let k = 0; k < 32; k++) {
         x += Math.cos(angle) * 5 + rng() * 12 - 6;
         y += Math.sin(angle) * 5 + rng() * 10 - 5;
         ctx.lineTo(x, y);
       }
       ctx.stroke();
     }
-    // Road paint is in the albedo so its edges mipmap along the racing line.
-    ctx.fillStyle = "#ffca52";
-    ctx.fillRect(44, 0, 11, size);
-    ctx.fillStyle = "#f8efe6";
-    ctx.fillRect(size - 55, 0, 11, size);
-    for (const x of [351, 673]) {
-      ctx.fillRect(x - 6, 25, 12, 177);
-      ctx.fillRect(x - 6, 537, 12, 177);
+    // Pairs of long braking marks, with the same finish as the worn driving line.
+    for (let j = 0; j < 7; j++) {
+      const x = rng() * 880 + 50,
+        y = rng() * 600,
+        bend = rng() * 90 - 45;
+      for (const u of [x, x + 11]) {
+        ctx.lineWidth = 4 + rng() * 3;
+        ctx.strokeStyle = "#10100042";
+        ctx.beginPath();
+        ctx.moveTo(u, y);
+        ctx.quadraticCurveTo(u, y + 160, u + bend, y + 310);
+        ctx.stroke();
+      }
     }
-    for (let j = 0; j < 7500; j++) {
-      ctx.fillStyle = "#22223146";
-      ctx.fillRect(rng() * size, rng() * size, rng() * 2, rng() * 4);
-    }
-    const shadow = ctx.createLinearGradient(0, 0, size, 0);
-    shadow.addColorStop(0, "#0e0c1dcc");
-    shadow.addColorStop(0.12, "#110f1900");
-    shadow.addColorStop(0.89, "#110f1900");
-    shadow.addColorStop(1, "#0e0c1ddd");
-    ctx.fillStyle = shadow;
-    ctx.fillRect(0, 0, size, size);
   });
-  for (let i = 0; i < count; i++) {
-    const dx = heights[(i + 1) % count] - heights[i],
-      dy = heights[(i + size) % count] - heights[i];
-    normal.set([128 + dx, 128 + dy, 246, 255], 4 * i);
-  }
-  const map = (data: Uint8Array) => {
-    const tex = new T.DataTexture(data, size, size);
-    tex.needsUpdate = tex.generateMipmaps = true;
-    tex.minFilter = T.LinearMipMapLinearFilter;
-    tex.magFilter = T.LinearFilter;
-    tex.anisotropy = 4;
-    return tex;
-  };
-  const normalMap = map(normal),
-    roughnessMap = map(rough);
-  for (const t of [normalMap, roughnessMap, diffuse]) {
-    t.wrapT = T.RepeatWrapping;
-    t.needsUpdate = true;
-  }
-  diffuse.anisotropy = 8;
+  mask.colorSpace = T.NoColorSpace;
+  mask.wrapT = T.RepeatWrapping;
+  mask.anisotropy = 8;
+  return mask;
+}
+
+export function asphalt(id: number, art: Artwork) {
   const material = new T.MeshStandardMaterial({
-    map: diffuse,
-    normalMap,
-    roughnessMap,
-    normalScale: new T.Vector2(0.48, 0.48),
-    roughness: 0.8,
-    metalnessMap: roughnessMap,
-    transparent: id === 2,
-    opacity: id === 2 ? 0.86 : 1,
-    metalness: 0.85,
+    map: art.map("asphalt", 4, 6),
+    normalMap: art.map("asphalt-normal", 4, 6),
+    normalScale: new T.Vector2(0.32, 0.32),
+    roughnessMap: roadMask(),
+    roughness: id === 1 ? 0.83 : 1,
+    metalness: id === 2 ? 0.38 : 0,
   });
   const reflection = { value: 2 };
   const lights = new T.DataTexture(new Uint8Array(128 * 32 * 4), 32, 128);
@@ -113,26 +114,46 @@ export function asphalt(id: number) {
     shader.uniforms.tier = reflection;
     shader.uniforms.roadLights = { value: lights };
     shader.uniforms.origin = origin;
+    shader.uniforms.route = { value: id };
     shader.fragmentShader =
-      "uniform float tier,origin;uniform sampler2D roadLights;\n" +
-      shader.fragmentShader.replace(
-        "#include <opaque_fragment>",
-        `
-      vec3 viewDir=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
-      float streak = max(0.,dot(normalize(viewDir.xz),normalize(vec2(.31,1.))));
-      float reflection=pow(streak,18.)*pow(max(0.,1.-viewDir.y),3.);
-      vec2 p=vMapUv;float u=p.x+.05*normal.x;
-      float glow=pow(1.-roughnessFactor,3.)*(.24+.76*pow(abs(sin(p.y*1.85)),4.));
-      float along=mod(p.y-origin,120.)/3.;
-      if(tier>1.5&&along>0.&&along<1.){
-        vec3 lightField=texture2D(roadLights,vec2(u,along)).rgb;
-        outgoingLight*=1.-lightField.g;
-        outgoingLight+=vec3(lightField.r,0.,lightField.b)*glow*1.7;
-      }
-      outgoingLight+=min(1.,tier)*glow*(vec3(.01,.64,.97)*exp(-8.*abs(u-.18))+vec3(.93,.02,.24)*exp(-9.*abs(u-.85)))+vec3(.38,.03,.2)*reflection;
-      ${id === 2 ? "outgoingLight+=vec3(.02,.2,.35)*(.35+step(.96,fract(p.y*4.)));" : ""}
-      #include <opaque_fragment>`,
-      );
+      "uniform float tier,origin,route;uniform sampler2D roadLights;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
+          #include <map_fragment>
+          vec2 p=vRoughnessMapUv;
+          vec3 mask=texture2D(roughnessMap,p).rgb;
+          diffuseColor.rgb*=vec3(.54,.71,.99)*mask.r;
+          vec3 stripe=p.x<.1 ? vec3(1.,.57,.04) : vec3(.85,.86,.94);
+          diffuseColor.rgb=mix(diffuseColor.rgb,stripe,mask.b);
+        `,
+        )
+        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughness * mask.g;")
+        .replace(
+          "#include <opaque_fragment>",
+          `
+          vec3 viewDir=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
+          float u=p.x+.075*normal.x;
+          float gloss=pow(1.-roughnessFactor,2.5);
+          float along=mod(p.y-origin,120.)/3.;
+          if(tier>1.5 && along<1.){
+            vec3 lightField=texture2D(roadLights,vec2(u,along)).rgb;
+            outgoingLight*=1.-lightField.g;
+            outgoingLight+=vec3(lightField.r,.018*lightField.r,lightField.b)*gloss*1.72;
+          }
+          float breakup=.48+.52*pow(abs(sin(p.y*4.71+normal.x*12.)),3.);
+          vec3 left=vec3(.006,.53,.95)*exp(-12.*abs(u-.135));
+          vec3 right=(route==2. ? vec3(.21,.25,1.) : route==1. ? vec3(.97,.012,.18) : vec3(.65,.037,.15))*exp(-13.*abs(u-.86));
+          outgoingLight+=min(1.,tier)*gloss*(left+right)*breakup*1.8;
+          if(route==0.){
+            float streak=dot(normalize(viewDir.xz),normalize(vec2(.48,1.)));
+            outgoingLight+=vec3(1.75,.42,.19)*pow(max(0.,streak),29.)*pow(1.-abs(viewDir.y),3.)*gloss;
+          } else if(route==2.){
+            outgoingLight+=vec3(.008,.13,.23)*(.13+step(.98,fract(p.y*4.)));
+          }
+          #include <opaque_fragment>`,
+        );
   };
   return { material, lights, reflection, origin };
 }

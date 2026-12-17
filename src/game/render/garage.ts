@@ -1,11 +1,12 @@
 import * as T from "three";
+import type { Artwork } from "./art";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { Session, paint, neon } from "../session";
 import { finishes, motorcycle } from "./motorcycle";
 import { Parts, random, texture, disposeTree } from "./geometry";
 
-export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
+export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Artwork) {
   const rng = random(211),
     c = s.config;
   const room = new RoomEnvironment(),
@@ -14,9 +15,9 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
   room.dispose();
   gen.dispose();
   scene.environment = env.texture;
-  scene.environmentIntensity = 0.75;
+  scene.environmentIntensity = 0.63;
   scene.background = new T.Color(0x121632);
-  scene.fog = new T.FogExp2(0x171b38, 0.06);
+  scene.fog = new T.FogExp2(0x091026, 0.048);
   const bike = motorcycle(0, finishes(), paint[c.body], neon[c.lights]);
   bike.flames.visible = false;
   bike.root.rotation.y = -1.05;
@@ -26,10 +27,10 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
   const ice = 0x23eeff,
     pink = 0xff175c;
   for (let i = -4; i <= 4; i++) {
-    const x = i * 3;
-    beams.box([x, 3, -6], [0.34, 7, 0.62], 0x19202a).box([x, 4, 0], [0.32, 0.45, 13], 0x343b56);
-    cyan.box([x + 0.15, 2, -5.67], [0.038, 4, 0.042], ice);
-    for (let j = 0; j < 5; j++) beams.box([x, 0.35 + j * 0.76, -5.7], [0.42, 0.08, 0.59], 0x424355);
+    const x = i * 3.6 - 0.56;
+    beams.box([x, 3, -6], [0.22, 7, 0.62], 0x19202a).box([x, 4, 0], [0.32, 0.45, 13], 0x343b56);
+    cyan.box([x + 0.15, 2, -5.67], [0.016, 4, 0.042], ice);
+    for (let j = 0; j < 5; j++) beams.box([x, 0.35 + j * 0.76, -5.7], [0.29, 0.04, 0.25], 0x424355);
     for (let j = 0; j < 4; j++)
       red.box([x + 0.45 + j * 0.13, 0.42, -5], [0.055, 0.3, 0.05], pink, [0, 0, -0.38]);
   }
@@ -46,9 +47,9 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
     red.box([x, 1.74, -2.54], [0.07, 3.1, 0.025], pink);
     for (let j = 0; j < 9; j++) beams.box([x, 0.25 + j * 0.32, -2.52], [1, 0.038, 0.16], 0x454860);
   }
-  beams.box([2.3, 1.9, -4.92], [3.7, 4.2, 0.18], 0x1b2333);
-  for (let i = 0; i < 13; i++) beams.box([2.3, 0.32 + i * 0.29, -4.79], [3.7, 0.02, 0.08], 0x131626);
-  red.box([2.3, 0.22, -4.65], [3.6, 0.025, 0.04], pink);
+  beams.box([3.08, 1.9, -4.92], [3.7, 4.2, 0.18], 0x171c29);
+  for (let i = 0; i < 13; i++) beams.box([3.08, 0.32 + i * 0.29, -4.79], [3.7, 0.02, 0.08], 0x131626);
+  red.box([3.08, 0.22, -4.65], [3.6, 0.025, 0.04], pink);
   cyan.box([-0.55, 0.5, -4.9], [2, 0.04, 0.04], ice);
   const sign = texture(1024, 1024, (g) => {
     g.fillStyle = "#758198";
@@ -60,26 +61,15 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
     for (let i = 0; i < 120; i++) g.clearRect(0, rng() * 1024, 1024, 1 + rng() * 3);
   });
   const panel = new T.Mesh(
-    new T.PlaneGeometry(3.65, 3.65),
+    new T.PlaneGeometry(1.66, 1.66),
     new T.MeshBasicMaterial({ map: sign, transparent: true, opacity: 0.52 }),
   );
-  panel.position.set(2.25, 1.78, -4.65);
-  const towers = new Parts();
-  for (let i = 0; i < 90; i++) {
-    const x = (rng() - 0.5) * 38,
-      z = -8 - rng() * 17,
-      h = rng() * 15;
-    towers.box([x, h * 0.5 - 3, z], [1.3, h, 1.4], 0x181935);
-    const lights = rng() > 0.42 ? cyan : red;
-    lights.box([x + 0.55, h * 0.5 - 3, z + 0.72], [0.045, h, 0.02], lights === cyan ? ice : pink);
-    for (let k = 0; k < 40; k++)
-      if (rng() > 0.42)
-        lights.box(
-          [x - 0.44 + (k % 4) * 0.23, Math.floor(k / 4) * 0.38, z + 0.73],
-          [0.1, 0.14, 0.01],
-          lights === cyan ? 0x4886ab : 0xe93b81,
-        );
-  }
+  panel.position.set(2.15, 1.95, -4.65);
+  const harbour = new T.Mesh(
+    new T.PlaneGeometry(26, 13),
+    new T.MeshBasicMaterial({ map: art.map("harbour"), fog: false, color: 0xb5c7e4 }),
+  );
+  harbour.position.set(1.9, 2.75, -15);
   const rain = new T.BufferGeometry();
   const dropsData = new Float32Array(1600 * 6);
   for (let i = 0; i < dropsData.length; i += 6) {
@@ -91,7 +81,7 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
   rain.setAttribute("position", new T.BufferAttribute(dropsData, 3));
   const drops = new T.LineSegments(
     rain,
-    new T.LineBasicMaterial({ color: 0x93daff, transparent: true, opacity: 0.27 }),
+    new T.LineBasicMaterial({ color: 0x93daff, transparent: true, opacity: 0.12 }),
   );
   const floor = new Reflector(new T.PlaneGeometry(40, 40), {
     textureWidth: 768,
@@ -101,11 +91,30 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.007;
   const mat = floor.material as T.ShaderMaterial;
-  mat.fragmentShader = mat.fragmentShader.replace(
-    "texture2DProj( tDiffuse, vUv )",
-    "texture2DProj( tDiffuse, vUv + vec4(0.,.009*sin(gl_FragCoord.y*3.4+sin(gl_FragCoord.x*.05)),0.,0.) )",
-  );
-  const lit = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(3, 3, 3) });
+  const concrete = art.map("concrete");
+  const grain = art.map("concrete-normal");
+  mat.uniforms.concrete = { value: concrete };
+  mat.uniforms.grain = { value: grain };
+  mat.vertexShader =
+    "varying vec2 slab;\n" +
+    mat.vertexShader.replace("void main() {", "void main() { slab=position.xy/3.6;");
+  mat.fragmentShader = `
+    varying vec2 slab;
+    uniform sampler2D concrete, grain;
+    uniform sampler2D tDiffuse;
+    varying vec4 vUv;
+    void main(){
+      float wear=texture2D(concrete,slab).g;
+      vec2 slope=texture2D(grain,slab).xy-.5;
+      vec2 p=vUv.xy/vUv.w + slope*vec2(.045,.32);
+      float gloss=clamp(.63-wear*2.5,.06,.54);
+      vec3 mirror=texture2D(tDiffuse,p).rgb;
+      vec3 floorColor=vec3(.17,.225,.32)*wear*wear*7.;
+      gl_FragColor=vec4(mirror*gloss+floorColor,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`;
+  const lit = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(1.7, 1.7, 1.7) });
   for (let i = 0; i < 60; i++) {
     const a = (i * Math.PI) / 30;
     for (const r of [1.54, 1.63])
@@ -125,15 +134,15 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
     panel,
     drops,
     beams.mesh(new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.4 })),
-    towers.mesh(new T.MeshBasicMaterial({ vertexColors: true })),
+    harbour,
     cyan.mesh(lit),
     red.mesh(lit),
     bike.root,
   );
   for (const [x, y, z, col, p] of [
-    [-2, 2, -1, ice, 19],
-    [2, 1, -1, pink, 23],
-    [1, 3, 1, 0xd6eaff, 29],
+    [-2.1, 2.25, -1.6, ice, 9],
+    [2.1, 1.7, -1.7, pink, 11],
+    [0.5, 3.1, 1.6, 0xf3f6ff, 13],
   ]) {
     const light = new T.PointLight(col, p, 8);
     light.position.set(x, y, z);
@@ -180,7 +189,7 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
       [0, i % 2, 0],
     );
   rack.add(stand.mesh(new T.MeshStandardMaterial({ vertexColors: true })));
-  rack.position.set(-1.39, 1.05, -1.25);
+  rack.position.set(-2.3, 1.15, -2.9);
   scene.add(rack);
   const destination = new T.Vector3();
   let horizontal = 0,
@@ -197,19 +206,19 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
       bike.root.visible = !tracks;
       map.visible = tracks;
       map.rotation.y = t * 0.15;
-      bike.root.rotation.y = detail ? s.angle + 2.07 : 2.07 + 0.18 * Math.sin(t * 0.27);
+      bike.root.rotation.y = detail ? s.angle + 2.13 : 2.13 + 0.125 * Math.sin(t * 0.27);
       bike.chassis.position.y = 0.002 * Math.sin(38 * t);
       camera.fov = 36;
       const radius = mobile ? 4.0 / camera.aspect : Math.max(3.4, 5.85 / camera.aspect);
       const k = 1 - Math.exp(-dt * 7);
       camera.position.lerp(
-        destination.set(0, tracks ? 3.6 : detail ? 1.48 : 1.05, radius * (detail ? 1.11 : 1)),
+        destination.set(0, tracks ? 3.6 : detail ? 1.48 : 1.05, radius * (detail ? 1.18 : 1)),
         t > 0 ? k : 1,
       );
       camera.lookAt(0, 0.69, 0);
       horizontal = T.MathUtils.lerp(
         horizontal,
-        mobile ? 0 : detail || tracks ? -210 : -170,
+        mobile ? 0 : detail || tracks ? -205 : -170,
         t > 0 ? k : 1,
       );
       vertical = T.MathUtils.lerp(vertical, mobile ? (detail || tracks ? 235 : 152) : 10, t > 0 ? k : 1);
@@ -226,6 +235,8 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session) {
       scene.environment = null;
       scene.background = null;
       scene.fog = null;
+      concrete.dispose();
+      grain.dispose();
       floor.dispose();
       env.dispose();
       disposeTree(scene);

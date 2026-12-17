@@ -1,42 +1,132 @@
 import * as T from "three";
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
-import { Field as F, HEADER, STRIDE, BOX_START, RIDERS, Signal, Simulation } from "../simulation";
-import { radial, texture } from "./geometry";
+import { Field as F, BOX_START, RIDERS, Simulation } from "../simulation";
+import { texture } from "./geometry";
 
 export class Lens extends Effect {
-  reset() {
-    this.speed.value = this.shock.value = 0;
-  }
   speed = new T.Uniform(0);
-  shock = new T.Uniform(0);
+  nitro = new T.Uniform(0);
+  burst = new T.Uniform(0);
+  travel = new T.Uniform(0);
+  focus = new T.Uniform(new T.Vector2(0.5, 0.56));
+  rider = new T.Uniform(new T.Vector2(0.5, 0.42));
+  impact = new T.Uniform(new T.Vector3(0, 0, 1));
+
+  reset() {
+    this.speed.value = this.nitro.value = this.burst.value = this.travel.value = 0;
+    this.focus.value.set(0.5, 0.56);
+    this.rider.value.set(0.5, 0.42);
+    this.impact.value.set(0, 0, 1);
+  }
+
   constructor() {
     super(
       "ChaseLens",
       `
-      uniform float speed;
-      uniform float shock;
+      uniform float speed, nitro, burst;
+      uniform vec2 focus, rider;
+      uniform vec3 impact;
       void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
-        vec2 edge=uv-vec2(.5,.56);
-        float dist=dot(edge,edge);
-        vec3 c=inputColor.rgb;
-        if(speed>.01 && dist>.045){
-          vec2 stepUV=edge*dist*speed*.029;
-          for(int i=1;i<5;i++)c+=texture2D(inputBuffer,uv-stepUV*float(i)).rgb;
-          c*=.2;
+        vec2 edge = uv - .5;
+        vec2 ray = uv - focus;
+        float dist = dot(edge,edge);
+        float rim = smoothstep(.07,.33,dist);
+        float clear = smoothstep(.08,.22,length((uv-rider)*vec2(aspect, .81)));
+        float flow = smoothstep(.017,.24,dot(ray,ray)) * clear;
+        float amount = speed*.031 + nitro*impact.z*.032 + burst*.058;
+        vec3 c = inputColor.rgb;
+        if (flow*amount > .001) {
+          // A short, tapered shutter increasingly stretches peripheral highlights.
+          vec2 trail = ray * amount * flow * .2;
+          float jitter = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+          c *= .26;
+          for(int i=0; i<5; i++){
+            c += texture2D(inputBuffer,uv-trail*(float(i)+jitter)).rgb*(.208-.03*float(i));
+          }
         }
-        if(shock>.01){
-          vec2 shift=edge*shock*.028;
-          c.r=texture2D(inputBuffer,uv+shift).r;
-          c.b=texture2D(inputBuffer,uv-shift).b;
+        c *= 1. - smoothstep(.075,.59,dist)*.59;
+        if(nitro > .002 || burst > .002) {
+          float side = smoothstep(.22,.52,abs(edge.x));
+          float wave = 1.-smoothstep(0.,.125,abs(length(ray)-(.74-.64*burst)));
+          c += vec3(.006,.19,.62) * ((.17*rim+.25*side)*nitro + burst*(rim+wave*clear)*.65);
+          c *= 1. + vec3(-.055,.036,.15)*nitro*flow;
         }
-        c*=1.-smoothstep(.075,.59,dist)*.59;
+        if (impact.x > .008) {
+          float hit = impact.x * smoothstep(.0,.46,dist+.45*impact.y*edge.x);
+          vec2 shift = (edge + vec2(impact.y*.25,0.))*hit*impact.z*.026;
+          float split = smoothstep(.0,.4,hit)*impact.z*.78;
+          c.r = mix(c.r,texture2D(inputBuffer,uv+shift).r,split);
+          c.b = mix(c.b,texture2D(inputBuffer,uv-shift).b,split);
+          c += vec3(1.,.085,.018) * hit*hit * (.82 + .58*rim);
+        }
         outputColor=vec4(c,inputColor.a);
       }`,
       { attributes: EffectAttribute.CONVOLUTION, blendFunction: BlendFunction.NORMAL },
     );
     this.uniforms.set("speed", this.speed);
-    this.uniforms.set("shock", this.shock);
+    this.uniforms.set("nitro", this.nitro);
+    this.uniforms.set("burst", this.burst);
+    this.uniforms.set("focus", this.focus);
+    this.uniforms.set("rider", this.rider);
+    this.uniforms.set("impact", this.impact);
   }
+}
+
+// Long, sparse glints pass the lens at different depths. Distance controls
+// their phase, so pausing or braking stops the flow without running a CSS clock.
+export function slipstream(lens: Lens) {
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      travel: lens.travel,
+      speed: lens.speed,
+      nitro: lens.nitro,
+      burst: lens.burst,
+      focus: lens.focus,
+      impact: lens.impact,
+    },
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    vertexShader: `
+      uniform float travel, speed, nitro, burst;
+      uniform vec2 focus;
+      uniform vec3 impact;
+      varying vec2 line;
+      varying vec3 light;
+      void main(){
+        float id = float(gl_InstanceID);
+        float phase = fract(id*.618034);
+        float seed = fract(id*.4142136+.17);
+        float t = fract(travel*(.027+.027*seed) + phase);
+        float angle = id*2.399963 + .24*sin(id*3.71);
+        vec2 dir = vec2(cos(angle),sin(angle));
+        vec2 side = vec2(-dir.y,dir.x);
+        float jet = nitro*impact.z;
+        float energy = smoothstep(.25,1.22,speed)*.28 + .65*jet + .74*burst;
+        float len = (.026 + energy*.18)*(.3+seed);
+        float radius = .235 + .60*t*t + uv.x*len;
+        float width = (.0006+.0026*phase*phase)*(.65+jet)*radius;
+        vec2 point = focus + dir*radius + side*position.y*width;
+        gl_Position = vec4(point*2.-1.,0.,1.);
+        line = uv;
+        vec3 tint = mix(vec3(.19,.49,1.), vec3(.72,1.,1.),seed);
+        float gain = smoothstep(.23,.44,radius)*(.34+abs(dir.x))*(.32+phase);
+        light = tint*gain*energy*1.66;
+      }`,
+    fragmentShader: `
+      varying vec2 line;
+      varying vec3 light;
+      void main(){
+        float feather = 1.-abs(line.y*2.-1.);
+        float taper = smoothstep(.0,.82,line.x)*(1.-smoothstep(.82,1.,line.x));
+        gl_FragColor=vec4(light,taper*feather);
+      }`,
+  });
+  const streaks = new T.InstancedMesh(new T.PlaneGeometry(), material, 132);
+  streaks.frustumCulled = false;
+  streaks.renderOrder = 200;
+  return streaks;
 }
 
 function insignia(kind: number) {
@@ -130,138 +220,7 @@ export function pickups(sim: Simulation) {
   };
 }
 
-export function particles() {
-  const root = new T.Group(),
-    count = 384;
-  const spatter = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), count);
-  const mist = new T.InstancedMesh(
-    new T.PlaneGeometry(),
-    new T.MeshBasicMaterial({ map: radial("#bebdcc"), transparent: true, depthWrite: false }),
-    count,
-  );
-  spatter.frustumCulled = mist.frustumCulled = false;
-  const ring = new T.Mesh(
-    new T.RingGeometry(0.93, 1, 80),
-    new T.MeshBasicMaterial({
-      color: 0x9bf9ff,
-      side: T.DoubleSide,
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-    }),
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.visible = false;
-  root.add(spatter, mist, ring);
-  const pool = Array.from({ length: count }, () => ({
-    p: new T.Vector3(),
-    velocity: new T.Vector3(),
-    ttl: 0,
-    size: 0,
-    type: 0,
-    shade: new T.Color(),
-  }));
-  const ob = new T.Object3D(),
-    color = new T.Color();
-  let cursor = 0,
-    wave = 0;
-  // 0 sparks, 1 debris, 2 exhaust flame, 3 tire smoke
-  function emit(type: number, at: T.Object3D, x: number, y: number, z: number) {
-    const p = pool[cursor++ % count];
-    p.type = type;
-    p.p.set(x, y, z).applyQuaternion(at.quaternion).add(at.position);
-    const rand = Math.random;
-    p.velocity.set((rand() - 0.5) * 9, rand() * 6, rand() * 10 - 4);
-    p.ttl = rand() * 0.32 + 0.21;
-    p.size = rand() * 0.047 + 0.02;
-    p.shade.setRGB(5, rand() * 2.5 + 0.6, 0.12);
-    if (type === 1) {
-      p.shade.setHex(rand() > 0.5 ? 0x2c2632 : 0xce3020);
-      p.size *= 2.2;
-      p.ttl += 0.4;
-    }
-    if (type === 2) {
-      p.ttl = 0.021 + rand() * 0.031;
-      p.velocity.set((rand() - 0.5) * 1.68, rand() * 0.66, 3);
-      p.shade.setRGB(0.09, rand() * 3 + 1, 5);
-      p.size = 0.009 + rand() * 0.023;
-    }
-    if (type === 3) {
-      p.ttl = 0.62;
-      p.velocity.y *= 0.35;
-      p.velocity.x *= 0.43;
-    }
-    p.velocity.applyQuaternion(at.quaternion);
-  }
-  return {
-    root,
-    reset() {
-      for (const p of pool) p.ttl = 0;
-      wave = 0;
-    },
-    update(sim: Simulation, bikes: T.Group[], camera: T.Camera, dt: number, tier: number) {
-      for (let i = 0; i < RIDERS && dt > 0; i++) {
-        const b = bikes[i];
-        if (!b.visible) continue;
-        const n = HEADER + STRIDE * i,
-          flags = sim.now[n + F.Events];
-        if (flags & Signal.Shock) {
-          ring.position.copy(b.position);
-          ring.position.y += 0.6;
-          wave = 0.48;
-        }
-        if (flags & (Signal.Hit | Signal.Wall | Signal.Strike | Signal.Crash)) {
-          for (let j = 0; j < 6 * (tier + 1); j++) emit(0, b, 0, 0.87, 0);
-          if (flags & Signal.Crash) for (let j = 0; j < 8 * (tier + 1); j++) emit(1, b, 0, 0.83, 0);
-        }
-        if (Math.abs(sim.now[n + F.Lean]) > 0.8 && sim.now[n + F.Slip] > 0.55)
-          emit(0, b, Math.sign(-sim.now[n + F.Lean]) * 0.38, 0.04, 0);
-        if (sim.now[n + F.Boost]) for (const x of [-0.37, 0.37]) emit(2, b, x, 0.644, 1.08);
-        if (
-          sim.now[n + F.Slip] > 0.41 ||
-          sim.now[n + F.Crash] ||
-          (i === 0 && sim.now[n + F.Pitch] < -0.07)
-        )
-          emit(3, b, 0, 0.17, 0.96);
-      }
-      wave = Math.max(0, wave - dt);
-      ring.visible = wave > 0;
-      ring.scale.setScalar(17 * (1 - wave / 0.48));
-      ring.material.opacity = wave * 2;
-      let sparks = 0,
-        smoke = 0;
-      for (const p of pool) {
-        if (p.ttl <= 0) continue;
-        p.ttl -= dt;
-        p.p.addScaledVector(p.velocity, dt);
-        ob.position.copy(p.p);
-        if (p.type === 3) {
-          ob.quaternion.copy(camera.quaternion);
-          ob.scale.setScalar(1.61 - p.ttl * 2);
-          mist.setColorAt(smoke, color.setScalar(Math.max(0, p.ttl)));
-          ob.updateMatrix();
-          mist.setMatrixAt(smoke++, ob.matrix);
-        } else {
-          p.velocity.y -= dt * 17;
-          ob.rotation.set(p.type === 2 ? 0 : p.ttl * 10, p.type === 2 ? 0 : p.velocity.x, p.ttl * 8);
-          const size = p.size * Math.min(1, Math.max(0, p.ttl * 20));
-          ob.scale.set(size, size, size * (p.type === 1 ? 1.5 : 5));
-          spatter.setColorAt(sparks, p.shade);
-          ob.updateMatrix();
-          spatter.setMatrixAt(sparks++, ob.matrix);
-        }
-      }
-      mist.count = smoke;
-      spatter.count = sparks;
-      for (const m of [mist, spatter]) {
-        m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) m.instanceColor.needsUpdate = true;
-      }
-    },
-  };
-}
-
-// A single dynamic strip buffer for tail lights, rims and weapon arcs.
+// A single dynamic strip buffer for both exhausts and the weapon arcs.
 export function ribbons() {
   const count = RIDERS * 3,
     steps = 16;
@@ -276,11 +235,24 @@ export function ribbons() {
     }
   geo.setAttribute("position", xyz);
   geo.setAttribute("color", rgb);
+  const uv = new T.BufferAttribute(new Float32Array(count * steps * 4), 2);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, i % 2, 0.5);
+  geo.setAttribute("uv", uv);
   geo.setIndex(indices);
   const mesh = new T.Mesh(
     geo,
     new T.MeshBasicMaterial({
       vertexColors: true,
+      map: texture(64, 2, (ctx) => {
+        const glow = ctx.createLinearGradient(0, 0, 64, 0);
+        glow.addColorStop(0, "#ffffff00");
+        glow.addColorStop(0.34, "#ffffff32");
+        glow.addColorStop(0.5, "#fff");
+        glow.addColorStop(0.66, "#ffffff32");
+        glow.addColorStop(1, "#ffffff00");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, 64, 2);
+      }),
       blending: T.AdditiveBlending,
       depthWrite: false,
       transparent: true,
@@ -294,6 +266,7 @@ export function ribbons() {
   const previous = Array.from({ length: count }, () => new T.Vector3());
   const delta = new T.Vector3();
   const shade = new T.Color();
+  const widthAxis = new T.Vector3();
   function feed(
     j: number,
     target: T.Object3D,
@@ -307,7 +280,7 @@ export function ribbons() {
     anchor?: T.Vector3,
   ) {
     const start = j * steps * 6;
-    if (!on && !ages[j]) return;
+    if (dt <= 0 || (!on && !ages[j])) return;
     if (anchor) {
       // A swing stays relative to the rider, unlike the exhaust wake.
       delta.subVectors(anchor, previous[j]);
@@ -321,16 +294,25 @@ export function ribbons() {
     }
     offset.set(x, y, z);
     target.localToWorld(offset);
-    if (!on) ages[j] = Math.max(0, ages[j] - dt * 6);
-    else ages[j] = 1;
+    const fresh = !ages[j];
+    ages[j] = on ? 1 : Math.max(0, ages[j] - dt * 6);
     if (!ages[j]) {
       rgb.array.fill(0, start, start + steps * 6);
       return;
     }
-    if (dt > 0) {
-      xyz.array.copyWithin(start + 6, start, start + 6 * (steps - 1));
-      for (let i = 0; i < 2; i++)
-        xyz.setXYZ(j * steps * 2 + i, offset.x, offset.y + width * i, offset.z);
+    if (anchor) widthAxis.set(0, 1, 0);
+    else widthAxis.setFromMatrixColumn(target.matrixWorld, 0).normalize();
+    if (!fresh) xyz.array.copyWithin(start + 6, start, start + 6 * (steps - 1));
+    for (let k = 0; k < (fresh ? steps : 1); k++) {
+      for (let i = 0; i < 2; i++) {
+        const half = width * (i - 0.5);
+        xyz.setXYZ(
+          (j * steps + k) * 2 + i,
+          offset.x + widthAxis.x * half,
+          offset.y + widthAxis.y * half,
+          offset.z + widthAxis.z * half,
+        );
+      }
     }
     shade.set(color);
     for (let k = 0; k < steps; k++) {
@@ -340,7 +322,8 @@ export function ribbons() {
         xyz.getY(index) - offset.y,
         xyz.getZ(index) - offset.z,
       );
-      const a = Math.max(0, 1 - d / 6) * (1 - k / steps) * ages[j] * 2;
+      const strength = anchor ? 3 * (1 - k / steps) : 1.24 * Math.max(0, 1 - d / 4.6);
+      const a = Math.max(0, 1 - d / 6) * strength * ages[j];
       for (const i of [index, index + 1]) rgb.setXYZ(i, shade.r * a, shade.g * a, shade.b * a);
       if (d > 8) for (const i of [index, index + 1]) xyz.setXYZ(i, offset.x, offset.y, offset.z);
     }

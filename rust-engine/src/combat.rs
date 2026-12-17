@@ -10,6 +10,9 @@ pub const REPAIR: u32 = 64;
 pub const OIL: u32 = 128;
 pub const SWING: u32 = 256;
 pub const BOOST: u32 = 512;
+// Contact side relative to each rider. A fairing scrape deals no damage.
+pub const BUMP_LEFT: u32 = 1024;
+pub const BUMP_RIGHT: u32 = 2048;
 
 pub struct Move {
     pub wind: f32,

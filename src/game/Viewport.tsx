@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { garage } from "./render/garage";
 import { buildScene } from "./render/scene";
 import { Lens } from "./render/effects";
+import { Artwork } from "./render/art";
 import type { Session } from "./session";
 
 function Track({ session, ready }: { session: Session; ready: () => void }) {
@@ -16,6 +17,7 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
     setDpr = useThree((s) => s.setDpr);
   const stage = useRef<ReturnType<typeof buildScene> | null>(null);
   const lens = useMemo(() => new Lens(), []);
+  const art = useMemo(() => new Artwork(), []);
   const { track, body, lights, quality: cap } = session.config,
     showroom = session.showroom;
   const [penalty, setPenalty] = useState(0);
@@ -45,15 +47,20 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
     lens.reset();
     performanceWindow.current.started = false;
 
-    const frame = requestAnimationFrame(() => {
-      stage.current = showroom ? garage(scene, gl, session) : buildScene(scene, gl, session, lens);
+    let cancelled = false;
+    art.load(showroom, track).then(() => {
+      if (cancelled) return;
+      stage.current = showroom
+        ? garage(scene, gl, session, art)
+        : buildScene(scene, gl, session, lens, art);
+      if (showroom) void art.load(false, track);
     });
     return () => {
-      cancelAnimationFrame(frame);
+      cancelled = true;
       stage.current?.dispose();
       stage.current = null;
     };
-  }, [session, gl, scene, lens, showroom, track, body, lights, setDpr]);
+  }, [session, gl, scene, lens, showroom, track, body, lights, art]);
   useFrame(({ camera }, dt) => {
     if (!stage.current || session.showroom !== showroom) return;
     gl.domElement.setAttribute("data-calls", String(gl.info.render.calls));
@@ -101,7 +108,7 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
   return (
     <>
       <PerspectiveCamera makeDefault fov={54} near={0.08} far={2300} />
-      <EffectComposer multisampling={0}>
+      <EffectComposer multisampling={showroom && tier > 0 ? 4 : 0}>
         <primitive object={lens} />
         <Bloom
           mipmapBlur

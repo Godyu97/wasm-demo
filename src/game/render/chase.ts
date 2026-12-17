@@ -1,0 +1,131 @@
+import * as T from "three";
+import { Field as F, HEADER, Signal, type Simulation } from "../simulation";
+import type { Contact } from "./impact";
+import type { Lens } from "./effects";
+
+const { clamp, damp, smoothstep } = T.MathUtils;
+
+export function chaseCamera(sim: Simulation, lens: Lens) {
+  const { road } = sim;
+  const target = new T.Vector3();
+  const screen = new T.Vector3();
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let bank = 0,
+    pan = 0,
+    lag = 0,
+    drive = 0,
+    boost = 0,
+    launch = 0;
+  let kick = 0,
+    side = 0,
+    age = 0,
+    landing = 0,
+    flightPeak = 0,
+    crash = 0;
+
+  function reset() {
+    bank = pan = lag = drive = boost = launch = 0;
+    kick = side = age = landing = flightPeak = crash = 0;
+    lens.reset();
+  }
+
+  function update(camera: T.PerspectiveCamera, dt: number, time: number, hit: Contact, events: number) {
+    const s = sim.value(F.Distance);
+    const v = sim.value(F.Speed);
+    const offset = sim.value(F.Offset);
+    const lean = sim.value(F.Lean);
+    const flight = Math.max(0, sim.value(F.Y) - road.sample(s, 1));
+    const portrait = Math.max(0, 1.3 - camera.aspect);
+    const motionScale = motion.matches ? 0.2 : 1;
+    const pace = smoothstep(v, 9, 81);
+    const wrecked = sim.now[HEADER + F.Crash] > 0;
+    const throttle = wrecked ? 0 : sim.now[HEADER + F.Boost];
+    drive = damp(drive, pace, 6, dt);
+    crash = damp(crash, wrecked ? 1 : 0, 6, dt);
+    if (events & Signal.Boost) launch = 1 - boost;
+    boost = damp(boost, throttle, throttle ? 14 : 6, dt);
+    launch *= Math.exp(-dt * 5.6);
+    const punch = launch * smoothstep(boost, 0, 0.65);
+    age += dt;
+    if (hit && hit.power >= kick * Math.exp(-age * 8.8)) {
+      age = 0;
+      kick = hit.power;
+      side = hit.side;
+    }
+    const shock = kick * Math.exp(-age * 8.8);
+    const recoil = motionScale * shock;
+    const jolt = Math.cos(age * 38);
+    landing *= Math.exp(-dt * 10);
+    if (flight > 0.1) flightPeak = Math.max(flight, flightPeak);
+    const touchdown = flightPeak && flight < 0.005 ? Math.min(1, Math.sqrt(flightPeak / 2)) : 0;
+    if (touchdown) {
+      landing = touchdown;
+      flightPeak = 0;
+    }
+
+    // Preview the bend in arc-length space, including across the lap seam.
+    // Pan before the bike leans, then let the horizon settle more slowly.
+    const preview = 7 + v * 0.21;
+    const curve = 0.6 * road.sample(s + preview, 6) + 0.4 * road.sample(s + preview * 1.8, 6);
+    const turn = clamp((curve * v * v) / 44, -1, 1);
+    pan = damp(pan, turn, 9, dt);
+    bank = damp(bank, clamp(lean * 0.18 - turn * 0.076, -0.21, 0.21), 5.6, dt);
+    lag = damp(lag, offset, 9, dt);
+    const arc = motionScale * (1 - crash);
+    const rush = drive * motionScale;
+    const jet = boost * motionScale;
+    const sway = clamp((lag - offset) * 0.54 - lean * 0.54 + pan * 0.42, -0.92, 0.92);
+    const x = clamp(offset + sway * arc + recoil * side * jolt * 0.34, -road.width, road.width);
+    const distance =
+      4.76 -
+      rush * 0.53 +
+      jet * 0.32 +
+      punch * motionScale * 0.54 +
+      portrait * 1.36 +
+      crash * 2.3 -
+      recoil * 0.26 * jolt;
+    const bounce = Math.sin(time * 37) * 0.008 + Math.sin(time * 62) * 0.005;
+    const height =
+      2.19 -
+      0.41 * rush -
+      0.16 * jet +
+      portrait * 0.16 +
+      crash * 0.83 +
+      bounce * (rush + jet) -
+      recoil * Math.sin(age * 56) * 0.17 -
+      landing * 0.28 * motionScale;
+    road.point(s - distance, x, height + flight * 0.9, camera.position);
+    const aim = offset * 0.89 + arc * (pan * 1.6 - lean * 0.68);
+    road.point(s + 11 + v * 0.09, aim, -0.23 + flight * 0.68 + crash * 0.5, target);
+    camera.fov =
+      64 +
+      6 * drive +
+      7.5 * rush +
+      6.5 * jet +
+      6.5 * punch * motionScale +
+      portrait * 9 -
+      recoil * 5 -
+      crash * 4;
+    camera.updateProjectionMatrix();
+    camera.lookAt(target);
+    camera.rotateZ(arc * bank + recoil * side * 0.062 * jolt);
+    camera.updateMatrixWorld();
+
+    // Steer the optic flow down the road, keeping the rider and vanishing point sharp.
+    road.point(s + 27, offset * 0.73, flight * 0.55, screen).project(camera);
+    lens.focus.value.set(
+      0.5 + clamp(screen.x * 0.45, -0.16, 0.16),
+      0.5 + clamp(screen.y * 0.5, -0.1, 0.16),
+    );
+    screen.set(sim.value(F.X), sim.value(F.Y) + 0.82, sim.value(F.Z)).project(camera);
+    lens.rider.value.set(0.5 + screen.x * 0.5, 0.5 + screen.y * 0.5);
+    lens.speed.value = (rush + 0.27 * smoothstep(v, 12, 43) * motionScale) * (1 - crash);
+    lens.nitro.value = boost;
+    lens.burst.value = punch * motionScale;
+    lens.impact.value.set(shock, side, motionScale);
+    lens.travel.value = s;
+    return touchdown;
+  }
+
+  return { reset, update };
+}

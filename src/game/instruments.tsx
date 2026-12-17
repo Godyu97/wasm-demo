@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Flag, Timer, Zap, HeartPulse, Flame, RotateCw } from "lucide-react";
-import { Field as F, HEADER, STRIDE, RIDERS, Simulation, Signal, names, colors } from "./simulation";
+import { Field as F, HEADER, STRIDE, RIDERS, Simulation, names, colors } from "./simulation";
 import { drivetrain } from "./audio";
 import type { Session } from "./session";
 import type { Camera } from "three";
@@ -177,20 +177,14 @@ export function Instruments({
     const sim = session.sim;
     const world = new Vector3();
     const ticks = Array.from({ length: 51 }, (_, n) => "1.63 .37 ".repeat(n) + "0 110");
-    let flash = 0,
-      lastWeapon = -1,
-      lastItem = -1,
-      lastTick = -1;
+    let lastWeapon = -1,
+      lastItem = -1;
     function update(camera: Camera) {
       const s = sim.now,
         road = sim.road;
       const v = sim.value(F.Speed),
         { gear, rpm } = drivetrain(v);
-      const flags = s[HEADER + F.Events];
       const time = s[0];
-      if (lastTick !== time && flags & Signal.Hit) flash = time + 0.15;
-      if (time === 0) flash = 0;
-      lastTick = time;
       updateText(elements.pos, String(s[1]));
       updateText(elements.lap, String(s[HEADER + F.Lap]));
       updateText(elements.timer, raceTime(time));
@@ -202,9 +196,7 @@ export function Instruments({
       fill(elements.health, hp);
       fill(elements.stamina, s[HEADER + F.Stamina]);
       fill(elements.nitro, s[HEADER + F.Nitro]);
-      elements.hurt.style.opacity = String(
-        s[HEADER + F.Boost] ? 1 : Math.max(0, flash - time) * 6 + Math.max(0, 35 - hp) * 0.015,
-      );
+      elements.hurt.style.opacity = String(Math.max(0, 35 - hp) * 0.012);
       const weapon = s[HEADER + F.Weapon],
         item = s[HEADER + F.Item];
       if (weapon !== lastWeapon || item !== lastItem) {
@@ -223,8 +215,6 @@ export function Instruments({
         onGear(weapon, item);
       }
       elements.speed.closest(".dash")!.classList.toggle("over", v * 3.6 > 200);
-      elements.hurt.classList.toggle("boosting", !!s[HEADER + F.Boost]);
-      root.current?.classList.toggle("glitch", flash > time);
       const distance = s[HEADER + F.Distance];
       const px = road.sample(distance, 0),
         pz = road.sample(distance, 2);
@@ -254,20 +244,19 @@ export function Instruments({
         updateText(elements["rank" + i], String(rank));
       }
       const countdown = s[HEADER + F.Crash];
-      updateText(
-        elements.alert,
-        countdown
-          ? "Remounting in " + Math.ceil(countdown)
-          : s[HEADER + F.Slide]
-            ? "Oil slick"
-            : s[HEADER + F.Shield] > 0
-              ? "Shielded"
-              : s[HEADER + F.Stun] > 0.26
-                ? "EMP hit"
-                : s[HEADER + F.Boost]
-                  ? "Nitro"
-                  : "",
-      );
+      const alert = countdown
+        ? "Remounting in " + Math.ceil(countdown)
+        : s[HEADER + F.Slide]
+          ? "Oil slick"
+          : s[HEADER + F.Shield] > 0
+            ? "Shielded"
+            : s[HEADER + F.Stun] > 0.26
+              ? "EMP hit"
+              : s[HEADER + F.Boost]
+                ? "Nitro"
+                : "";
+      updateText(elements.alert, alert);
+      elements.alert.classList.toggle("burning", alert === "Nitro");
       updateText(
         elements.cooldown,
         s[HEADER + F.Cooldown] && item ? s[HEADER + F.Cooldown].toFixed(1) : "",

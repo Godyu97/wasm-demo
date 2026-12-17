@@ -39,6 +39,7 @@ pub struct Race {
     ticks: u32,
     position: usize,
     freeze: f32,
+    touching: [u8; N],
     remainder: f64,
     pending: u32,
     states: [[f32; SIZE]; 2],
@@ -67,6 +68,7 @@ impl Race {
             ticks: 0,
             position: N,
             freeze: 0.,
+            touching: [0; N],
             remainder: 0.,
             pending: 0,
             states: [[0.; SIZE]; 2],
@@ -107,6 +109,7 @@ impl Race {
         self.ticks = 0;
         self.position = N;
         self.freeze = 0.;
+        self.touching.fill(0);
         self.remainder = 0.;
         self.pending = 0;
         self.write_state();
@@ -225,7 +228,10 @@ impl Race {
     }
 
     fn contacts(&mut self) {
-        for i in 0..N {
+        // One bit per pair, with a small release margin so the separation
+        // impulse doesn't cause a fresh burst of sparks on every tick.
+        let mut touching = [0u8; N];
+        for (i, row) in touching.iter_mut().enumerate() {
             if self.bikes[i].crash > 0. {
                 continue;
             }
@@ -243,6 +249,10 @@ impl Race {
                     continue;
                 }
                 let dx = b.x - a.x;
+                let ongoing = self.touching[i] & (1 << j) != 0;
+                if ongoing && dz.abs() < 2.05 && dx.abs() < 1.18 {
+                    *row |= 1 << j;
+                }
                 if a.touches(dx, dz) && b.shield <= 0. {
                     let m = &MOVES[a.weapon];
                     b.damage(
@@ -259,6 +269,12 @@ impl Race {
                     }
                 } else if i < j && dz.abs() < 1.95 && dx.abs() < 1.08 {
                     let side = if dx >= 0. { 1. } else { -1. };
+                    *row |= 1 << j;
+                    let bump = !ongoing
+                        && ((a.vx - b.vx) * side > 1. || (a.speed - b.speed) * dz.signum() > 3.);
+                    if bump {
+                        b.events |= if side > 0. { BUMP_LEFT } else { BUMP_RIGHT };
+                    }
                     let separate = side * (1.08 - dx.abs()) * 0.5;
                     let impulse = side * (0.7 + ((a.vx - b.vx) * side).max(0.) * 0.57);
                     b.x += separate;
@@ -271,12 +287,16 @@ impl Race {
                     }
                     self.bikes[i].x -= separate;
                     self.bikes[i].vx -= impulse;
+                    if bump {
+                        self.bikes[i].events |= if side > 0. { BUMP_RIGHT } else { BUMP_LEFT };
+                    }
                     if dz > 0. && a.speed > self.bikes[j].speed + 1. {
                         self.bikes[i].speed *= 0.96;
                     }
                 }
             }
         }
+        self.touching = touching;
     }
 
     fn write_state(&mut self) {

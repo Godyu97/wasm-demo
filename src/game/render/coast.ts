@@ -1,6 +1,8 @@
 import * as T from "three";
+import type { Artwork } from "./art";
 import { Road, Simulation, Field, HEADER, STRIDE, RIDERS } from "../simulation";
 import { Parts, TAU, Triangles, random, texture } from "./geometry";
+import { skylineTower, sponsorBoard, flightRing, orbitalSpire } from "./architecture";
 import { finishLine } from "./finish";
 import { asphalt } from "./asphalt";
 
@@ -62,7 +64,7 @@ function palmTree(seed: number, mat: T.Material) {
 
 function cliffs(road: Road, start: number, end: number, rng: () => number, mat: T.Material) {
   const rock = new Triangles();
-  const colors = [0x292348, 0x372c56, 0x352635, 0x452f46, 0x303351, 0x292032].map((c) => new T.Color(c));
+  const colors = [0x577dce, 0x7393de, 0x7598e8, 0x6789e6, 0x5b78de, 0x5a78d1].map((c) => new T.Color(c));
   // Irregular strata, with a low shelf so the edge never exposes the ocean.
   const levels = [
     [-1, 8.6],
@@ -92,53 +94,52 @@ function cliffs(road: Road, start: number, end: number, rng: () => number, mat: 
   for (let s = start; s < end; s += 5) {
     const b = section(Math.min(s + 5, end));
     for (let j = 0; j < a.length - 1; j++) {
-      rock.quad(a[j], a[j + 1], b[j + 1], b[j], colors[Math.floor(rng() * colors.length)]);
+      // Mix height with distance up the shelf so near-horizontal rock
+      // faces retain detail and neighbouring chunks meet at the same UV.
+      const tint = colors[Math.floor(rng() * colors.length)];
+      const put = (row: T.Vector3[], k: number, u: number) =>
+        rock.push(row[k], tint, u / 10, row[k].y * 0.061 + levels[k][1] * 0.074);
+      const next = Math.min(s + 5, end);
+      put(a, j, s);
+      put(a, j + 1, s);
+      put(b, j + 1, next);
+      put(b, j + 1, next);
+      put(b, j, next);
+      put(a, j, s);
     }
     a = b;
   }
   return rock.mesh(mat);
 }
 
-function city(road: Road, rng: () => number) {
-  const shapes = new Triangles();
-  const lights = new Triangles();
-  for (let j = 0; j < 5; j++) {
-    const anchor = road.point(258 + j * 510, -210);
-    if (j === 0) anchor.set(-79, 0, -402);
-    const base = new T.Color(0x392843);
-    for (let i = 0; i < 75; i++) {
-      const x = anchor.x + (rng() - 0.5) * 182,
-        z = anchor.z + (rng() - 0.5) * 90;
-      const w = 4 + rng() * 4,
-        h = 4 + Math.pow(rng(), 2) * Math.max(4, 52 - Math.abs(x - anchor.x) * 0.7);
-      const col = base.clone().multiplyScalar(0.52 + rng() * 0.54);
-      for (let k = 0; k < 4; k++) {
-        const side = (u: number, y: number) =>
-          new T.Vector3(x + w * Math.cos(((k + u) * TAU) / 4), y, z + w * Math.sin(((k + u) * TAU) / 4));
-        shapes.quad(side(0, 0), side(1, 0), side(1, h), side(0, h), col);
-        for (let y = 4; y < h - 1; y += 3) {
-          if (rng() < 0.45)
-            lights.quad(side(0.12, y), side(0.78, y), side(0.78, y + 0.66), side(0.12, y + 0.66), amber);
-        }
-      }
-      if (h > 42) {
-        shapes.quad(
-          new T.Vector3(x - 0.4, h, z),
-          new T.Vector3(x + 0.4, h, z),
-          new T.Vector3(x + 0.14, h + 8, z),
-          new T.Vector3(x - 0.14, h + 8, z),
-          base,
-        );
-      }
+// Place coastal districts on low islands outside the closed circuit.
+function bay(tower: T.Mesh) {
+  const rng = random(94);
+  const land = new Parts();
+  const islands = [
+    [-82, -312],
+    [320, -573],
+    [767, -203],
+    [547, 437],
+    [-182, 199],
+  ];
+  const buildings = new T.InstancedMesh(tower.geometry, tower.material, islands.length * 36);
+  const shape = new T.Object3D();
+  let count = 0;
+  for (const [x, z] of islands) {
+    land.oval([x, -2, z], [106, 6, 66], 0x2e223a, undefined, 28);
+    for (let i = 0; i < 36; i++) {
+      const u = ((i % 12) - 5.5) * 13.6,
+        v = (Math.floor(i / 12) - 1) * 15;
+      const h = 7 + (rng() ** 2 * 61 + 8) * (1 - Math.abs(u) / 86);
+      shape.position.set(x + u + rng() * 2, h / 2, z + v + rng() * 3);
+      shape.scale.set(8 + rng() * 4, h, 10 + rng() * 3);
+      shape.updateMatrix();
+      buildings.setMatrixAt(count++, shape.matrix);
     }
   }
   const group = new T.Group();
-  group.add(
-    shapes.mesh(new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })),
-    lights.mesh(
-      new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, color: new T.Color(2, 1, 1) }),
-    ),
-  );
+  group.add(buildings, land.mesh(new T.MeshLambertMaterial({ vertexColors: true })));
   return group;
 }
 
@@ -180,7 +181,7 @@ function lamp() {
   return group;
 }
 
-export function coast(road: Road, id: number) {
+export function coast(road: Road, id: number, art: Artwork) {
   const root = new T.Group();
   const rng = random(433);
   const rockMat = new T.MeshLambertMaterial({
@@ -188,27 +189,17 @@ export function coast(road: Road, id: number) {
     vertexColors: true,
     flatShading: true,
   });
-  const strata = rockMat.clone();
-  strata.onBeforeCompile = (shader) => {
-    shader.vertexShader =
-      "varying vec3 rockPoint;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\n rockPoint=position;",
-      );
-    shader.fragmentShader =
-      "varying vec3 rockPoint;\n" +
-      shader.fragmentShader.replace(
-        "#include <color_fragment>",
-        `
-      #include <color_fragment>
-      float u=rockPoint.x+rockPoint.z;
-      float seam=rockPoint.y*1.74+u*.35+sin(u*.69)*.38+sin(rockPoint.x*1.8)*.21;
-      float ridges=.77+.155*sin(seam)+.065*sin(seam*5.46+sin(u*4.7));
-      diffuseColor.rgb*=ridges*(1.+.19*sin(u*.7+.11*rockPoint.y));
-    `,
-      );
-  };
+  const strata =
+    id === 0
+      ? new T.MeshStandardMaterial({
+          vertexColors: true,
+          side: T.DoubleSide,
+          map: art.map("cliff"),
+          normalMap: art.map("cliff-normal"),
+          normalScale: new T.Vector2(0.84, 0.84),
+          roughness: 0.86,
+        })
+      : null;
   const solid = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
   const signMat = new T.MeshBasicMaterial({
     map: roadSign(),
@@ -225,18 +216,24 @@ export function coast(road: Road, id: number) {
   const segments = 24;
   const chunks: T.Group[] = [];
   const length = road.length / segments;
-  const { material: asphaltMat, lights, origin, reflection } = asphalt(id);
+  const { material: asphaltMat, lights, origin, reflection } = asphalt(id, art);
   const rain = new T.InstancedMesh(
     new T.BoxGeometry(0.014, 0.92, 0.014),
-    new T.MeshBasicMaterial({ color: 0x79c8ff, transparent: true, opacity: 0.46 }),
+    new T.MeshBasicMaterial({ color: 0x79c8ff, transparent: true, opacity: 0.46, depthWrite: false }),
     1000,
   );
+  // Fade near the chase camera so a single drop can't obscure the rider.
+  rain.material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      "diffuseColor.a *= smoothstep(2., 6., 1. / gl_FragCoord.w);\n#include <opaque_fragment>",
+    );
+  };
   const matrix = new T.Matrix4();
   for (let i = 0; i < 1000; i++)
     rain.setMatrixAt(i, matrix.makeTranslation(rng() * 48 - 24, rng() * 26, rng() * 48 - 24));
   if (id === 2) root.add(rain);
   root.add(finishLine(road));
-  if (!id) root.add(city(road, rng));
   const groups = new Map<T.BufferGeometry, { source: T.Mesh; entries: { s: number; m: T.Matrix4 }[] }>();
   function add(obj: T.Object3D, s: number) {
     obj.updateMatrixWorld();
@@ -247,31 +244,10 @@ export function coast(road: Road, id: number) {
       }
     });
   }
-  const towerMap = texture(256, 512, (c) => {
-    c.fillStyle = "#111229";
-    c.fillRect(0, 0, 256, 512);
-    for (let i = 0; i < 32; i++)
-      for (let j = 0; j < 12; j++) {
-        c.fillStyle = rng() > 0.72 ? (rng() > 0.5 ? "#24accd" : "#ad407b") : "#20233a";
-        c.fillRect(j * 21 + 3, i * 16, 15, 6);
-      }
-    c.fillStyle = "#0adfff";
-    c.fillRect(0, 0, 2, 512);
-  });
-  const tower = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial({ map: towerMap }));
-  const advert = texture(512, 192, (c) => {
-    c.fillStyle = "#190c28";
-    c.fillRect(0, 0, 512, 192);
-    c.fillStyle = "#ff2578";
-    c.font = "italic 900 88px Arial";
-    c.fillText("VOLT // 07", 28, 114);
-    c.fillStyle = "#00f0ff";
-    c.fillRect(18, 146, 476, 6);
-  });
-  const board = new T.Mesh(
-    new T.PlaneGeometry(12, 4.5),
-    new T.MeshBasicMaterial({ map: advert, color: new T.Color(3, 3, 3), side: T.DoubleSide }),
-  );
+  const building = skylineTower(art);
+  if (!id) root.add(bay(building));
+  const tower = id === 2 ? orbitalSpire(building) : building;
+  const board = sponsorBoard(id);
   const arch = new Parts().box([0, 8, 0], [22, 1, 8], 0x18182b);
   for (const d of [-1, 1]) arch.box([d * 10, 4, 0], [1, 8, 8], 0x131827);
   const tunnel = arch.mesh(solid),
@@ -279,16 +255,14 @@ export function coast(road: Road, id: number) {
       new T.BoxGeometry(18, 0.12, 0.24),
       new T.MeshBasicMaterial({ color: new T.Color(0.1, 3, 5) }),
     );
-  const hoop = new T.Mesh(
-    new T.TorusGeometry(13, 0.2, 7, 72),
-    new T.MeshBasicMaterial({ color: new T.Color(0.05, 2.7, 4) }),
-  );
-  if (id === 2)
+  if (id === 2) {
+    const hoop = flightRing();
     for (let s = 68; s < road.length; s += 92) {
       road.point(s, 0, 3, hoop.position);
       hoop.rotation.set(road.sample(s, 5), road.yaw(s), 0, "YXZ");
       add(hoop, s);
     }
+  }
   for (let s = 10; s < road.length; s += 8) {
     if (id === 1 && s % 800 > 565) {
       for (const ob of [tunnel, bar]) {
@@ -297,16 +271,23 @@ export function coast(road: Road, id: number) {
         add(ob, s);
       }
     }
-    if (s % 80 === 10) {
-      road.point(s, -14, 5, board.position);
+    if (s % 184 === 138) {
+      road.point(s, -14.5, 4.7, board.position);
       board.rotation.y = road.yaw(s) + 0.7;
       add(board, s);
     }
-    if (id === 1 || s % 48 === 10)
+    if (id && s % (id === 1 ? 16 : 48) === 10)
       for (const d of [-1, 1]) {
-        const h = id === 2 ? 215 : 25 + rng() * 85;
-        road.point(s, d * (id === 1 ? 23 + rng() * 15 : 58 + rng() * 48), h * 0.32 - 12, tower.position);
-        tower.scale.set(id === 2 ? 3 : 9, h, id === 2 ? 3 : 10);
+        if (id === 2 && d < 0 && (s < 275 || s > road.length - 135)) continue;
+        const h = id === 2 ? 96 + rng() * 115 : 32 + rng() * 69;
+        road.point(
+          s,
+          d * (id === 1 ? 23 + rng() * 15 : 58 + rng() * 48),
+          h * 0.25 - (id === 2 ? 68 : 13),
+          tower.position,
+        );
+        const width = 11 + rng() * 5;
+        tower.scale.set(width, h, width);
         tower.rotation.y = road.yaw(s);
         add(tower, s);
       }
@@ -447,7 +428,7 @@ export function coast(road: Road, id: number) {
       }
     }
     boundaries.push(bars.pos.length / 3);
-    if (!id) chunk.add(cliffs(road, start, end, rng, strata));
+    if (strata) chunk.add(cliffs(road, start, end, rng, strata));
     root.add(chunk);
     chunks.push(chunk);
   }
@@ -493,7 +474,9 @@ export function coast(road: Road, id: number) {
               const index = 4 * ((Math.floor(y) - j) * 32 + col);
               if (index < 0 || index >= pixels.length) continue;
               pixels[index] = Math.max(pixels[index], 255 * Math.exp(-k * k * 0.28 - j * 0.15));
-              if (j < 5 && Math.abs(k) <= 1) pixels[index + 1] = tier === 3 ? 180 : 120;
+              if (j < 6)
+                pixels[index + 1] =
+                  (tier === 3 ? 165 : 130) * Math.exp(-k * k * 0.74 - (j - 2) ** 2 * 0.34);
               pixels[index + 2] = sim.now[base + Field.Boost] ? pixels[index] : 28;
             }
         }

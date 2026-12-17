@@ -51,6 +51,57 @@ fn strike_has_side_window_single_contact_and_stop() {
 }
 
 #[test]
+fn fairing_contact_reports_each_side_once_without_damage() {
+    let mut race = Race::new();
+    for side in [-1., 1.] {
+        race.reset();
+        race.bikes[1].s = 0.;
+        race.bikes[1].x = side;
+        race.bikes[0].vx = side * 4.;
+        race.advance(1. / 60., GAS, 0);
+        let frame = &race.states[race.current];
+        let (near, far) = if side > 0. {
+            (BUMP_RIGHT, BUMP_LEFT)
+        } else {
+            (BUMP_LEFT, BUMP_RIGHT)
+        };
+        assert_eq!(frame[HEADER + 24] as u32, near);
+        assert_eq!(frame[HEADER + STRIDE + 24] as u32, far);
+        assert_eq!(race.bikes[0].hp, 100.);
+        assert_eq!(race.bikes[1].hp, 100.);
+
+        // Keep pushing, then separate and hit the same opponent again.
+        for separated in [false, true] {
+            if separated {
+                race.bikes[1].x = 3. * side;
+                race.advance(1. / 60., GAS, 0);
+            }
+            race.bikes[1].x = race.bikes[0].x + side;
+            race.bikes[0].vx = side * 5.;
+            race.bikes[1].vx = 0.;
+            race.advance(1. / 60., GAS, 0);
+            assert_eq!(race.bikes[0].events, if separated { near } else { 0 });
+        }
+    }
+}
+
+#[test]
+fn airborne_item_use_ignores_empty_slot_and_allows_nitro() {
+    let mut race = Race::new();
+    race.configure(2, 0);
+    race.bikes[0].height = 2.;
+    race.advance(1. / 60., GAS, ACTION);
+    assert_eq!(race.bikes[0].cooldown, 0.);
+    assert!(!race.bikes[0].boosting);
+
+    race.bikes[0].item = 1;
+    race.advance(1. / 60., GAS, ACTION);
+    assert_eq!(race.bikes[0].item, 0);
+    assert!(race.bikes[0].boosting);
+    assert_ne!(race.bikes[0].events & BOOST, 0);
+}
+
+#[test]
 fn pickups_apply_and_expire() {
     let mut a = Race::new();
     a.boxes[1].s = 0.;
