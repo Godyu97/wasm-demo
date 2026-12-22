@@ -23,7 +23,7 @@ cargo install wasm-pack --locked
 pnpm run build:lab
 ```
 
-修改 `rust-wasm/src/` 后重新执行 `pnpm run build:lab`。脚本使用 `wasm-pack build rust-wasm --target web --out-dir ../src/wasm`，自动移除生成目录内的 `.gitignore`。请将 Rust 源码和更新后的前端绑定、类型声明及二进制文件一同提交。
+图片、物理和战斗算法位于 `rust-core/src/`，与 [Android 应用](android.md) 共享。`rust-wasm/src/` 负责浏览器绑定。修改任一目录后重新执行 `pnpm run build:lab`。脚本使用 `wasm-pack build rust-wasm --target web --out-dir ../src/wasm`，自动移除生成目录内的 `.gitignore`。请将 Rust 源码和更新后的前端绑定、类型声明及二进制文件一同提交。
 
 ## 功能
 
@@ -48,9 +48,9 @@ pnpm run build:lab
 `src/lib/wasm.ts` 缓存初始化 Promise，客户端在挂载或交互时加载，失败可重试。`src/components/PhysicsDemo.tsx` 通过 Three.js 渲染，以 1/60 秒固定步长推进 Rapier3D，每帧按创建顺序读取一次位姿数组。每个刚体占用七个浮点数，依次为位置和四元数（x, y, z, qx, qy, qz, qw）。切换到媒体压缩页会停止动画并释放 3D 资源。
 
 ```bash
-(cd rust-wasm && cargo check && cargo test)
+cargo test --manifest-path rust-core/Cargo.toml
 pnpm run build:lab
-pnpm exec node --test tests/video.test.mjs
+pnpm test:lab
 pnpm exec tsc --noEmit
 pnpm run lint
 pnpm run build

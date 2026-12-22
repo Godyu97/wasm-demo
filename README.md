@@ -18,6 +18,10 @@ Drag the bike in **Garage** to preview the paint and lights. Choose a starting w
 
 Pause to inspect the speed trace, peak speed, completed laps, gates, passes and knockdowns. A finishing blow with a weapon or EMP counts as a knockdown. The browser keeps the original settings and three-lap records in `motorush.v1`, progress and other records in `motorush.series.v1`, and each circuit's ghost in `motorush.ghost.v1.<trackId>`. If storage is unavailable the game keeps progress in memory for this session.
 
+## Android
+
+Open [android/](android/) in Android Studio or run `android/gradlew -p android assembleDebug` after installing the [Rust targets and Android tools](docs/android.md). Rust Arcade includes image and video compression, a Rapier sandbox, Arena and MotoRush. The Android build generates native libraries and Kotlin bindings without Node.js.
+
 ## Run locally
 
 Use a current browser with WebGL 2, WebAssembly and Web Audio. Development was tested with Node 24, stable Rust, the wasm32 target and wasm-pack. Install dependencies once from the repository root.

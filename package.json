@@ -10,7 +10,14 @@
     "build:wasm": "wasm-pack build rust-engine --target web --out-dir ../src/engine --release && node -e \"require('fs').rmSync('src/engine/.gitignore',{force:true})\"",
     "build:lab": "wasm-pack build rust-wasm --target web --out-dir ../src/wasm && node -e \"require('fs').rmSync('src/wasm/.gitignore',{force:true})\"",
     "test:engine": "cargo test --manifest-path rust-engine/Cargo.toml",
-    "test:wasm": "node --test tests/wasm.test.mjs"
+    "test:wasm": "node --test tests/wasm.test.mjs",
+    "test:lab": "node --test tests/lab.test.mjs tests/video.test.mjs",
+    "build:android:rust": "android/gradlew -p android generateDebugBindings",
+    "build:android": "android/gradlew -p android assembleDebug",
+    "dev:android": "android/gradlew -p android installDebug && adb shell am start -n dev.wasmdemo.lab/.MainActivity",
+    "test:rust": "cargo test --locked --manifest-path rust-core/Cargo.toml && cargo test --locked --manifest-path rust-android/Cargo.toml && pnpm test:engine",
+    "test:android": "android/gradlew -p android testDebugUnitTest lintDebug",
+    "test:android:device": "android/gradlew -p android connectedDebugAndroidTest"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",

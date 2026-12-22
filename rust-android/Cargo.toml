@@ -1,0 +1,28 @@
+[package]
+name = "rust-android"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "bindgen"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+[dependencies]
+lab-core = { path = "../rust-core" }
+rust-engine = { path = "../rust-engine" }
+uniffi = "0.30"
+thiserror = "2"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2

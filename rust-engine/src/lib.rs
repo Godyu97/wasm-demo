@@ -10,6 +10,7 @@ use combat::*;
 use items::*;
 use physics::{Bike, Input};
 use track::Track;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
 const DT: f32 = 1. / 120.;
@@ -29,7 +30,7 @@ const SWITCH: u32 = 128;
 const ACTION: u32 = 256;
 const START_BOOST: u32 = 512;
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Race {
     track: Track,
     weapon: usize,
@@ -62,9 +63,9 @@ impl Default for Race {
     }
 }
 
-#[wasm_bindgen]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl Race {
-    #[wasm_bindgen(constructor)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
     pub fn new() -> Self {
         let mut r = Self {
             track: Track::new(0),
@@ -251,6 +252,16 @@ impl Race {
 }
 
 impl Race {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn snapshots(&self) -> (&[f32], &[f32]) {
+        (&self.states[self.current ^ 1], &self.states[self.current])
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn track_samples(&self) -> &[f32] {
+        self.track.points.as_flattened()
+    }
+
     fn tick(&mut self, keys: u32) {
         self.ticks += 1;
         let time = self.ticks as f32 * DT;

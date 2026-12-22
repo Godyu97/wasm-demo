@@ -42,5 +42,15 @@ next-env.d.ts
 
 # Rust
 /rust-wasm/target/
-
 /rust-engine/target/
+/rust-core/target/
+/rust-android/target/
+
+# Android
+/android/.gradle/
+/android/.kotlin/
+/android/.idea/
+/android/**/build/
+/android/local.properties
+*.jks
+*.keystore
