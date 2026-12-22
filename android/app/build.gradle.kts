@@ -27,6 +27,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    sourceSets["main"].assets.directories.add(rootDir.resolve("../public/moto").path)
     sourceSets["androidTest"].assets.directories.add(rootDir.resolve("../tests/media").path)
 }
 

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.*
 
 enum class Experiment(
@@ -52,10 +53,15 @@ class MainActivity : ComponentActivity() {
             var sound by remember { mutableStateOf(preferences.getBoolean("sound", true)) }
             var tilt by remember { mutableStateOf(preferences.getBoolean("tilt", false)) }
             val dark = if (appearance == 0) isSystemInDarkTheme() else appearance == 2
-            LaunchedEffect(dark) {
+            val nav = rememberNavController()
+            val entry by nav.currentBackStackEntryAsState()
+            val immersive = entry?.destination?.route in listOf(
+                Experiment.ARENA.name, Experiment.MOTO.name, Experiment.PHYSICS.name
+            )
+            LaunchedEffect(dark, immersive) {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
+                    isAppearanceLightStatusBars = !dark && !immersive
+                    isAppearanceLightNavigationBars = !dark && !immersive
                 }
             }
             val colors =
@@ -73,14 +79,27 @@ class MainActivity : ComponentActivity() {
                         onBackground = ink,
                         onSurface = ink,
                     )
+            // Safe single-step back pop prevents double-taps from popping "home" and showing a blank screen.
+            fun goHome() {
+                if (nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED &&
+                    nav.previousBackStackEntry != null
+                ) {
+                    nav.popBackStack("home", inclusive = false)
+                }
+            }
             MaterialTheme(colorScheme = colors) {
-                val nav = rememberNavController()
-                Surface(Modifier.fillMaxSize(), color = colors.background) {
-                    NavHost(nav, "home", Modifier.safeDrawingPadding()) {
-                        composable("home") { Home { nav.navigate(it) } }
+                Surface(Modifier.fillMaxSize(), color = if (immersive) Color(0xFF090C19) else colors.background) {
+                    NavHost(nav, "home") {
+                        composable("home") {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                                Home { route ->
+                                    if (nav.currentDestination?.route == "home") nav.navigate(route)
+                                }
+                            }
+                        }
                         composable("settings") {
-                            Column(Modifier.verticalScroll(rememberScrollState())) {
-                                Header("设置") { nav.popBackStack() }
+                            Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())) {
+                                Header("设置") { goHome() }
                                 Text("外观", Modifier.padding(20.dp), fontWeight = FontWeight.Bold)
                                 Row(
                                     Modifier.padding(horizontal = 20.dp),
@@ -109,14 +128,13 @@ class MainActivity : ComponentActivity() {
                         }
                         Experiment.entries.forEach { experiment ->
                             composable(experiment.name) {
-                                Column(Modifier.fillMaxSize()) {
-                                    Header(experiment.title) { nav.popBackStack() }
-                                    when (experiment) {
-                                        Experiment.PHOTO,
-                                        Experiment.VIDEO ->
-                                            MediaScreen(experiment == Experiment.VIDEO)
-                                        else -> GameScreen(experiment, sound, tilt)
+                                when (experiment) {
+                                    Experiment.PHOTO,
+                                    Experiment.VIDEO -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                                        Header(experiment.title) { goHome() }
+                                        MediaScreen(experiment == Experiment.VIDEO)
                                     }
+                                    else -> GameScreen(experiment, sound, tilt, onBack = { goHome() })
                                 }
                             }
                         }

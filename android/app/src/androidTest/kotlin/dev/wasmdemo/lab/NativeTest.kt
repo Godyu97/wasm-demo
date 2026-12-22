@@ -54,7 +54,7 @@ class NativeTest {
             assertTrue(after[246] < before[246])
         }
         Battle(80u).use { arena ->
-            val first = arena.frame(.016f, 0f, 0f, 4u).floats()
+            val first = arena.frame(.016f, 0f, 0f, 4u, 0f).floats()
             assertTrue(first[3] >= 9)
             assertEquals(4f, first[5], 0f)
         }

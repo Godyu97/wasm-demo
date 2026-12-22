@@ -31,7 +31,11 @@ pub fn compress_file(
 
 // One packed, owned array per frame. Kotlin reads floats in little-endian order.
 fn pack(data: &[f32]) -> Vec<u8> {
-    data.iter().flat_map(|v| v.to_le_bytes()).collect()
+    let mut bytes = Vec::with_capacity(data.len() * 4);
+    for v in data {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    bytes
 }
 
 #[derive(uniffi::Object)]
@@ -81,10 +85,14 @@ impl Battle {
         Self(Mutex::new(arena))
     }
 
-    pub fn frame(&self, dt: f32, x: f32, z: f32, actions: u32) -> Vec<u8> {
+    pub fn population(&self, count: u32) {
+        self.0.lock().unwrap().population(count as usize);
+    }
+
+    pub fn frame(&self, dt: f32, x: f32, z: f32, actions: u32, heading: f32) -> Vec<u8> {
         let mut arena = self.0.lock().unwrap();
-        let mut data = arena.tick(dt, x, z, actions, 0.);
-        arena.nearby(|x, z, r| data.extend([x, z, r]));
+        let (sin, cos) = heading.sin_cos();
+        let data = arena.tick(dt, x * cos + z * sin, z * cos - x * sin, actions, heading);
         pack(&data)
     }
 }
@@ -100,6 +108,27 @@ impl Circuit {
         race.configure(track, 0);
         race.contest(1, 1, false);
         Self(Mutex::new(race))
+    }
+
+    pub fn configure(&self, track: u8, weapon: u8, level: u8, laps: u8, solo: bool, tune: u8) {
+        let mut race = self.0.lock().unwrap();
+        race.configure(track, weapon);
+        race.setup(tune);
+        race.contest(level, laps as usize, solo);
+    }
+
+    pub fn results(&self) -> Vec<u8> {
+        let r = self.0.lock().unwrap();
+        pack(&[
+            r.gates() as f32,
+            r.longest_chain() as f32,
+            r.draft_passes() as f32,
+            r.top_speed() * 3.6,
+            r.knockdowns() as f32,
+            r.lap_time(0),
+            r.lap_time(1),
+            r.lap_time(2),
+        ])
     }
 
     pub fn road(&self) -> Vec<u8> {
@@ -120,14 +149,15 @@ impl Circuit {
         race.axes(steer, 0., 0.);
         let alpha = race.advance(dt, held, pressed);
         let (previous, current) = race.snapshots();
-        let mut state = current.to_vec();
+        let mut state = pack(current);
         for i in 0..8 {
             let start = 8 + 32 * i;
             for j in start..start + 3 {
-                state[j] = previous[j] + (current[j] - previous[j]) * alpha;
+                let v = previous[j] + (current[j] - previous[j]) * alpha;
+                state[j * 4..j * 4 + 4].copy_from_slice(&v.to_le_bytes());
             }
         }
-        pack(&state)
+        state
     }
 }
 
