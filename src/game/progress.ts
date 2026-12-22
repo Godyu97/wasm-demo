@@ -1,3 +1,86 @@
+// Indices are the persistent save keys and the Rust track IDs. Append new
+// routes here without changing the order of the original cup.
+export const routes = [
+  {
+    en: "Pacific Coast",
+    zh: "太平洋海岸",
+    place: "California",
+    tag: "Neon Dusk",
+    color: "#ff7650",
+    terrain: ["Cliffside sweepers", "海崖长弯"],
+    board: "VOLT R7",
+    medals: [39, 45, 56],
+  },
+  {
+    en: "Neo-Kowloon",
+    zh: "新九龙",
+    place: "Hong Kong",
+    tag: "Megaway",
+    color: "#ff418a",
+    terrain: ["Tunnel hairpins", "隧道急弯"],
+    board: "NOVA",
+    medals: [48, 55, 67],
+  },
+  {
+    en: "Orbital Spire",
+    zh: "轨道尖塔",
+    place: "Low Orbit",
+    tag: "Circuit",
+    color: "#45dfff",
+    terrain: ["Low-gravity jumps", "低重力飞跃"],
+    board: "ORBITAL",
+    medals: [56, 62, 72],
+  },
+  {
+    en: "Mount Fuji",
+    zh: "富士山",
+    place: "Japan",
+    tag: "First Light",
+    color: "#ffa0bb",
+    terrain: ["Uphill switchbacks", "樱林折返爬坡"],
+    board: "FUJI",
+    medals: [51, 59, 73],
+  },
+  {
+    en: "Li River",
+    zh: "桂林漓江",
+    place: "Guilin",
+    tag: "Jade Mist",
+    color: "#73ffca",
+    terrain: ["Riverside S-bends", "峰林连环 S 弯"],
+    board: "LI RIVER",
+    medals: [46, 54, 66],
+  },
+  {
+    en: "The Bund",
+    zh: "上海外滩",
+    place: "Shanghai",
+    tag: "After Dark",
+    color: "#ff6bec",
+    terrain: ["High-speed riverfront", "滨江高速直道"],
+    board: "SHANGHAI",
+    medals: [60, 69, 83],
+  },
+  {
+    en: "Brooklyn Bridge",
+    zh: "布鲁克林大桥",
+    place: "New York",
+    tag: "Golden Hour",
+    color: "#ffc257",
+    terrain: ["Bridge sprint & sharp exits", "飞越东河 · 桥头急弯"],
+    board: "BROOKLYN",
+    medals: [54, 62, 76],
+  },
+];
+
+export const cupRoutes = routes.slice(0, 3);
+
+export function records(data?: unknown): number[] {
+  return routes.map((_, i) =>
+    Array.isArray(data) && Number.isFinite(data[i]) && data[i] >= 0 ? data[i] : 0,
+  );
+}
+
 export type EventType = "quick" | "cup" | "trial";
 export const points = [15, 12, 10, 8, 6, 4, 2, 1];
 export const cupLaps = 2;
@@ -19,6 +102,8 @@ export function readProfile(raw: string | null, zh: boolean, touch: boolean) {
     zh,
     auto: touch,
     guide: true,
+    mirror: false,
+    sensitivity: 1,
     level: 0,
     laps: 1,
     tune: 0,
@@ -26,27 +111,21 @@ export function readProfile(raw: string | null, zh: boolean, touch: boolean) {
     rounds: [] as number[][],
     medal: 0,
     wins: 0,
-    single: [0, 0, 0],
-    double: [0, 0, 0],
-    trial: [0, 0, 0],
+    single: records(),
+    double: records(),
+    trial: records(),
   };
   if (!raw) return profile;
   try {
     const data = JSON.parse(raw);
-    for (const k of ["zh", "auto", "guide"] as const)
+    for (const k of ["zh", "auto", "guide", "mirror"] as const)
       if (typeof data[k] === "boolean") profile[k] = data[k];
-    for (const k of ["level", "cupLevel", "tune", "laps", "medal", "wins"] as const) {
-      const upper = { level: 2, cupLevel: 2, tune: 2, laps: 3, medal: 8, wins: 1e9 };
+    for (const k of ["sensitivity", "level", "cupLevel", "tune", "laps", "medal", "wins"] as const) {
+      const upper = { sensitivity: 2, level: 2, cupLevel: 2, tune: 2, laps: 3, medal: 8, wins: 1e9 };
       if (Number.isInteger(data[k]) && data[k] >= (k === "laps" ? 1 : 0) && data[k] <= upper[k])
         profile[k] = data[k];
     }
-    for (const k of ["single", "double", "trial"] as const)
-      if (
-        Array.isArray(data[k]) &&
-        data[k].length === 3 &&
-        data[k].every((v: number) => Number.isFinite(v) && v >= 0)
-      )
-        profile[k] = data[k];
+    for (const k of ["single", "double", "trial"] as const) profile[k] = records(data[k]);
     if (
       Array.isArray(data.rounds) &&
       data.rounds.length <= 3 &&
@@ -112,11 +191,7 @@ export function reference(rows: Sample[], axis: 0 | 1, target: number) {
 }
 
 // Standing-start solo targets in seconds, gold through bronze.
-export const targets = [
-  [39, 45, 56],
-  [48, 55, 67],
-  [56, 62, 72],
-];
+export const targets = routes.map((route) => route.medals);
 export function medalIndex(track: number, time: number) {
   return time > 0 ? targets[track].findIndex((limit) => time <= limit) : -1;
 }

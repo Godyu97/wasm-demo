@@ -9,6 +9,9 @@ export class Pad {
   active = false;
   private available = true;
   held = 0;
+  steer = 0;
+  gas = 0;
+  brake = 0;
   poll(s: Session) {
     if (!this.available || !navigator.getGamepads) return;
     let pad: Gamepad | null | undefined;
@@ -19,7 +22,7 @@ export class Pad {
     }
     if (!pad) {
       if (this.connected) {
-        s.sim.axes(0, 0, 0);
+        this.steer = this.gas = this.brake = 0;
         if (this.active && s.mode === "racing") s.pause();
       }
       this.last = this.held = 0;
@@ -44,7 +47,9 @@ export class Pad {
         s.pause();
         return;
       }
-      s.sim.axes(steer, throttle, brake);
+      this.steer = steer;
+      this.gas = throttle;
+      this.brake = brake;
       if (bits & 1) this.held |= C.Nitro;
       if (bits & (1 << 4)) this.held |= C.StrikeLeft;
       if (bits & (1 << 5)) this.held |= C.StrikeRight;

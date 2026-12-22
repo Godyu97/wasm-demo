@@ -3,6 +3,7 @@ import type { Artwork } from "./art";
 import { Road, Simulation, Field, HEADER, STRIDE, RIDERS } from "../simulation";
 import { Parts, TAU, Triangles, random, texture } from "./geometry";
 import { skylineTower, sponsorBoard, flightRing, orbitalSpire } from "./architecture";
+import { fallingPetals, landmarks } from "./landmarks";
 import { finishLine } from "./finish";
 import { asphalt } from "./asphalt";
 
@@ -211,7 +212,7 @@ export function coast(road: Road, id: number, art: Artwork) {
     side: T.DoubleSide,
     color: new T.Color(3.2, 1.8, 1.4),
   });
-  const trees = Array.from({ length: 5 }, (_, i) => palmTree(91 + i * 655, rockMat));
+  const trees = Array.from({ length: id ? 0 : 5 }, (_, i) => palmTree(91 + i * 655, rockMat));
   const pole = lamp();
   const segments = 24;
   const chunks: T.Group[] = [];
@@ -233,6 +234,8 @@ export function coast(road: Road, id: number, art: Artwork) {
   for (let i = 0; i < 1000; i++)
     rain.setMatrixAt(i, matrix.makeTranslation(rng() * 48 - 24, rng() * 26, rng() * 48 - 24));
   if (id === 2) root.add(rain);
+  const petals = id === 3 ? fallingPetals(road) : null;
+  if (petals) root.add(petals.mesh);
   const gantry = finishLine(road);
   root.add(gantry);
   const groups = new Map<T.BufferGeometry, { source: T.Mesh; entries: { s: number; m: T.Matrix4 }[] }>();
@@ -247,6 +250,7 @@ export function coast(road: Road, id: number, art: Artwork) {
   }
   const building = skylineTower(art);
   if (!id) root.add(bay(building));
+  if (id >= 3) landmarks(road, id, building, add, art);
   const tower = id === 2 ? orbitalSpire(building) : building;
   const board = sponsorBoard(id);
   const arch = new Parts().box([0, 8, 0], [22, 1, 8], 0x18182b);
@@ -277,7 +281,7 @@ export function coast(road: Road, id: number, art: Artwork) {
       board.rotation.y = road.yaw(s) + 0.7;
       add(board, s);
     }
-    if (id && s % (id === 1 ? 16 : 48) === 10)
+    if ((id === 1 || id === 2) && s % (id === 1 ? 16 : 48) === 10)
       for (const d of [-1, 1]) {
         if (id === 2 && d < 0 && (s < 275 || s > road.length - 135)) continue;
         const h = id === 2 ? 96 + rng() * 115 : 32 + rng() * 69;
@@ -340,8 +344,10 @@ export function coast(road: Road, id: number, art: Artwork) {
         strip(8.05, 0.008, 8.5, 0.064, paint);
         strip(8.42, 0.0, 8.42, 0.24, grey);
         strip(8.42, 0.24, 8.85, 0.24, concrete);
-        strip(8.85, 0.24, 8.85, -48, dark);
-        if (side < 0) {
+        strip(8.85, 0.24, 8.85, id >= 3 ? -1.8 : -48, dark);
+        if (id >= 3) {
+          strip(8.85, -1.8, 0, -1.8, dark);
+        } else if (side < 0) {
           strip(8.8, -0.05, 12.8, -0.45, dark);
           strip(12.8, -0.45, 15.2, -5.8, grey);
           strip(15.2, -5.8, 19.2, -42, dark);
@@ -456,6 +462,10 @@ export function coast(road: Road, id: number, art: Artwork) {
     },
     update(s: number, tier: number, time: number, sim: Simulation) {
       reflection.value = tier;
+      if (petals) {
+        petals.mesh.visible = tier > 0;
+        petals.time.value = time;
+      }
       if (id === 2) {
         rain.count = 250 * (tier + 1);
         road.point(s + 9, 0, -((time * 21) % 12), rain.position);

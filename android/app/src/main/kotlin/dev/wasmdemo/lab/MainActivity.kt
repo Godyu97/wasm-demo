@@ -36,7 +36,7 @@ enum class Experiment(
     VIDEO("视频压缩", "VIDEO", "调整分辨率与码率，导出 MP4", Color(0xFF94C7FF)),
     PHYSICS("物理实验", "RAPIER", "改变重力，观察碰撞与爆炸", Color(0xFFFFDC72)),
     ARENA("魔法战场", "ARENA", "移动闪避，组合四种技能", Color(0xFFC6ACFF)),
-    MOTO("摩托竞速", "MOTORUSH", "三条赛道，七位对手", Color(0xFFFF976E)),
+    MOTO("摩托竞速", "MOTORUSH", "七条赛道，七位对手", Color(0xFFFF976E)),
 }
 
 private val ink = Color(0xFF201E29)

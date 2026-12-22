@@ -9,6 +9,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,7 +47,7 @@ internal fun Choices(items: List<String>, selected: Int, change: (Int) -> Unit) 
         items.forEachIndexed { index, label ->
             val on = index == selected
             Box(
-                Modifier.weight(1f).heightIn(min = 40.dp)
+                Modifier.weight(1f).heightIn(min = 48.dp)
                     .background(if (on) cyan else Color(0xFF232942), RoundedCornerShape(7.dp))
                     .border(1.dp, if (on) cyan else Color(0xFF394263), RoundedCornerShape(7.dp))
                     .semantics { this.selected = on }
@@ -220,15 +229,18 @@ internal fun BoxScope.MotoMenu(
         }
     }
 
+    val pictures = if (plan == null) rememberRouteImages() else emptyList()
     // Floating top bar over the live 3D garage
     if (plan == null) {
+        val config = LocalConfiguration.current
+        val landscape = config.screenWidthDp > config.screenHeightDp
         Row(
-            Modifier.align(Alignment.TopStart).fillMaxWidth()
+            Modifier.align(Alignment.TopStart).fillMaxWidth(if (landscape) .55f else 1f)
                 .background(Brush.verticalGradient(listOf(Color(0xBB070A16), Color.Transparent)))
                 .statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FloatingPill("‹ 返回") {
+            FloatingPill("‹ 返回", large = true) {
                 if (tab != MenuTab.HOME) { tab = MenuTab.HOME; confirmResetCup = false } else onBack()
             }
             Spacer(Modifier.width(10.dp))
@@ -246,7 +258,7 @@ internal fun BoxScope.MotoMenu(
                 )
             }
             if (tab == MenuTab.HOME) {
-                FloatingPill("设置") { tab = MenuTab.SETTINGS }
+                FloatingPill("设置", large = true) { tab = MenuTab.SETTINGS }
             }
         }
     }
@@ -275,6 +287,7 @@ internal fun BoxScope.MotoMenu(
                         Text("$headerText   /   ${circuits[plan.setup.track]}", color = yellow, fontSize = 16.sp, fontWeight = FontWeight.Black)
                         if (!hud.ended) Action("继续比赛") { resume() }
                         if (hud.history.size > 1) SpeedSparkline(hud.history)
+                        if (hud.apexes.isNotEmpty()) Text(hud.apexes, color = cyan, fontSize = 12.sp)
                         hud.result?.let { RaceStats(it, store, cfg) }
                         if (plan.replay && hud.ended) {
                             Text(if (hud.text.contains("无效")) hud.text else "回放时长 ${raceTime(hud.timer)}", color = cyan, fontSize = 13.sp)
@@ -307,43 +320,29 @@ internal fun BoxScope.MotoMenu(
                                     Action("车库 · ${setups[cfg.tune]}", primary = false) { tab = MenuTab.GARAGE }
                                 }
                             }
-                            // Quick track selector row
-                            Row(
-                                Modifier.fillMaxWidth().background(card, RoundedCornerShape(8.dp))
-                                    .clickable { trackEvent = Event.QUICK; tab = MenuTab.TRACKS }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            Box(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(card)
+                                    .clickable(role = Role.Button) { trackEvent = Event.QUICK; tab = MenuTab.TRACKS },
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("赛道 · ${circuits[cfg.track]}   (${cfg.laps} 圈 · ${levels[cfg.level]})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("最佳 ${raceTime(store.best(quickPlan))}   ·   最快圈 ${raceTime(store.lap(cfg.track))}", color = muted, fontSize = 11.sp)
+                                RouteImage(pictures, cfg.track, Modifier.matchParentSize())
+                                Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(
+                                    Color(0xE0081020), Color(0x740A1020), Color(0xB8060913)
+                                ))).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("0${cfg.track + 1}   /   ${circuitTags[cfg.track]}", color = cyan, fontSize = 11.sp, letterSpacing = 1.sp)
+                                        Text("${circuits[cfg.track]}   ·   ${cfg.laps} 圈   ·   ${levels[cfg.level]}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                                        Text("最佳 ${raceTime(store.best(quickPlan))}   ·   最快圈 ${raceTime(store.lap(cfg.track))}", color = Color.White, fontSize = 11.sp)
+                                    }
+                                    Text("选择赛道 ›", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
-                                Text("切换 ›", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
-                            Text("提示：倒计时到 1 时点氮气可弹射起步 · 穿过青门加速修车", color = muted, fontSize = 11.sp)
+                            Text("倒数到 1 时点氮气弹射起步。红色提示时减速，贴内线精准压弯补充 12 点氮气。", color = muted, fontSize = 11.sp)
                         }
                         MenuTab.TRACKS -> {
                             Choices(listOf("快速赛", "计时挑战"), if (trackEvent == Event.TRIAL) 1 else 0) {
                                 trackEvent = if (it == 1) Event.TRIAL else Event.QUICK
                             }
-                            circuits.forEachIndexed { i, name ->
-                                val on = cfg.track == i
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .background(if (on) cyan.copy(0.18f) else card, RoundedCornerShape(8.dp))
-                                        .border(1.dp, if (on) cyan else Color.Transparent, RoundedCornerShape(8.dp))
-                                        .clickable { update(cfg.copy(track = i)) }
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("0${i + 1}", color = if (on) yellow else muted, fontWeight = FontWeight.Black, fontSize = 14.sp, modifier = Modifier.width(26.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text(circuitTraits[i], color = muted, fontSize = 11.sp)
-                                    }
-                                    Text(circuitTags[i], color = cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                                }
-                            }
+                            RouteRibbon(pictures, cfg.track) { update(cfg.copy(track = it)) }
                             val next = RacePlan(trackEvent, if (trackEvent == Event.TRIAL) cfg.copy(laps = 1) else cfg)
                             val best = store.best(next)
                             if (trackEvent == Event.TRIAL) {
@@ -386,7 +385,7 @@ internal fun BoxScope.MotoMenu(
                         MenuTab.CUP -> {
                             Text("霓虹杯 · 三站锦标赛", fontWeight = FontWeight.Black, fontSize = 15.sp, color = yellow)
                             Text("三站比赛，每站 2 圈。总积分最高夺冠，平分按最后一站名次决胜。", color = muted, fontSize = 11.sp)
-                            circuits.forEachIndexed { i, name ->
+                            circuits.take(3).forEachIndexed { i, name ->
                                 val done = i < cup.rounds.size && cup.active
                                 val current = cup.rounds.size == i && cup.active || (!cup.active && i == 0)
                                 Row(
@@ -427,6 +426,10 @@ internal fun BoxScope.MotoMenu(
                                 Option("自动油门", cfg.auto, Modifier.weight(1f)) { update(cfg.copy(auto = !cfg.auto)) }
                                 Option("弯道引导线", cfg.guide, Modifier.weight(1f)) { update(cfg.copy(guide = !cfg.guide)) }
                             }
+                            Option("左手油门 · 右手转向", cfg.mirror, Modifier.fillMaxWidth()) { update(cfg.copy(mirror = !cfg.mirror)) }
+                            Text("转向灵敏度", color = cyan, fontSize = 12.sp)
+                            Choices(listOf("细腻", "标准", "灵敏"), cfg.sensitivity) { update(cfg.copy(sensitivity = it)) }
+                            Text("按住方向区左右滑动，靠近中点微调。油门、氮气和刹车可直接滑动切换。", color = muted, fontSize = 12.sp)
                             Text("画质等级（影响粒子、尾迹与路面反射）", color = cyan, fontSize = 12.sp)
                             Choices(listOf("低", "中", "高", "极致"), cfg.quality) { update(cfg.copy(quality = it)) }
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -448,11 +451,16 @@ internal fun BoxScope.MotoMenu(
 }
 
 @Composable
-internal fun FloatingPill(label: String, tint: Color = Color.White, onClick: () -> Unit) {
+internal fun FloatingPill(label: String, tint: Color = Color.White, onClick: () -> Unit) =
+    FloatingPill(label, tint, false, onClick)
+
+@Composable
+internal fun FloatingPill(label: String, tint: Color = Color.White, large: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.background(panel.copy(0.76f), RoundedCornerShape(9.dp))
             .border(1.dp, Color.White.copy(0.18f), RoundedCornerShape(9.dp))
             .clickable(onClick = onClick)
+            .then(if (large) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else Modifier)
             .padding(horizontal = 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -464,8 +472,8 @@ internal fun FloatingPill(label: String, tint: Color = Color.White, onClick: () 
 private fun Action(label: String, primary: Boolean = true, click: () -> Unit) {
     Button(
         click,
-        Modifier.fillMaxWidth().heightIn(min = 44.dp),
-        shape = RoundedCornerShape(8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        shape = RoundedCornerShape(13.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) yellow else Color(0xFF282F4A),
             contentColor = if (primary) panel else Color.White,
@@ -476,8 +484,69 @@ private fun Action(label: String, primary: Boolean = true, click: () -> Unit) {
 
 @Composable
 private fun Option(label: String, on: Boolean, modifier: Modifier, change: () -> Unit) {
-    Row(modifier.clickable(onClick = change).height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.clickable(onClick = change).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(on, null, colors = CheckboxDefaults.colors(checkedColor = cyan, checkmarkColor = panel, uncheckedColor = muted))
         Text(label, fontSize = 13.sp, color = Color.White)
+    }
+}
+
+
+@Composable
+private fun rememberRouteImages(): List<ImageBitmap?> {
+    val assets = LocalContext.current.assets
+    val images by produceState<List<ImageBitmap?>>(emptyList(), assets) {
+        value = withContext(Dispatchers.IO) {
+            listOf("classics", "worlds").map { name ->
+                loadAssetBitmap(assets, name, sampleSize = 2)?.asImageBitmap()
+            }
+        }
+    }
+    return images
+}
+
+// Center-crop one atlas cell for both the garage and the track selector.
+@Composable
+private fun RouteImage(images: List<ImageBitmap?>, index: Int, modifier: Modifier) {
+    val classic = index < 3
+    val photo = images.getOrNull(if (classic) 0 else 1) ?: return
+    Canvas(modifier) {
+        val w = photo.width / if (classic) 1 else 2
+        val h = photo.height / if (classic) 3 else 2
+        val x = if (classic) 0 else w * ((index - 3) % 2)
+        val y = if (classic) h * index else h * ((index - 3) / 2)
+        val scale = min((w - 4) / size.width, (h - 4) / size.height)
+        val crop = IntSize((size.width * scale).toInt(), (size.height * scale).toInt())
+        drawImage(photo, srcOffset = IntOffset(x + (w - crop.width) / 2, y + (h - crop.height) / 2),
+            srcSize = crop, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+        drawRect(Brush.verticalGradient(listOf(Color(0x6A060913), Color.Transparent, Color(0xF0040915))))
+    }
+}
+
+@Composable
+private fun RouteRibbon(images: List<ImageBitmap?>, selected: Int, choose: (Int) -> Unit) {
+    val scroll = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(selected) {
+        scroll.animateScrollTo(with(density) { (selected * 139 - 60).dp.roundToPx() })
+    }
+    Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        circuits.forEachIndexed { i, name ->
+            val on = selected == i
+            val shape = RoundedCornerShape(14.dp)
+            Box(
+                Modifier.size(132.dp, 90.dp).clip(shape)
+                    .background(card).border(if (on) 2.dp else 1.dp, if (on) yellow else Color.White.copy(.28f), shape)
+                    .semantics { this.selected = on }
+                    .clickable(role = Role.Button) { choose(i) },
+            ) {
+                RouteImage(images, i, Modifier.fillMaxSize())
+                Text("0${i + 1}", Modifier.padding(9.dp), color = if (on) yellow else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                Text(name, Modifier.align(Alignment.BottomStart).padding(9.dp), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(circuitTraits[selected], color = Color.White, fontSize = 12.sp)
+        Text(circuitTags[selected], color = cyan, fontSize = 11.sp, letterSpacing = 1.sp)
     }
 }

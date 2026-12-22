@@ -102,6 +102,61 @@ void main(){
   gl_FragColor=vec4(c,1.);
 }`;
 
+// One atlas holds the four distant views. Only project the hero landmark
+// towards the start straight. Blend into layered ridges around the back so
+// the same mountain or tower never follows the rider through a turn.
+const panorama = `
+uniform sampler2D panorama;
+uniform vec2 tile;
+uniform vec3 hazeColor;
+uniform vec3 skyColor;
+vec3 vista(vec3 d){
+  float angle=atan(d.x,-d.z)+.22;
+  float h=asin(clamp(d.y,-1.,1.));
+  vec2 uv=vec2(.5+angle*.49, .218+h*1.34);
+  vec3 photo=texture2D(panorama,tile+.5*clamp(uv,.014,.986)).rgb;
+  float clouds=fbm(d.xz/(abs(d.y)+.21)*2.5+time*.007);
+  vec3 c=mix(hazeColor,skyColor,smoothstep(-.06,.48,d.y+.14*clouds));
+  c*=.79+.46*clouds;
+  for(int i=0;i<3;i++){
+    float k=float(i);
+    float a=fbm(normalize(d.xz)*vec2(6.+k*4.,10.)+21.*k);
+    float y=(a-.29)*(.46-.08*k)-k*.022;
+    vec3 ridge=mix(hazeColor*.67,skyColor*.18,k*.45);
+    c=mix(c,ridge,1.-smoothstep(y-.001,y+.002,d.y));
+  }
+  float w=(1.-smoothstep(.64,1.,abs(angle)))*(1.-smoothstep(.82,.98,uv.y));
+  return mix(c,photo*1.24,w);
+}`;
+const worldSky =
+  panorama +
+  `
+void main(){
+  gl_FragColor=vec4(vista(normalize(point-cameraPosition)),1.);
+}`;
+const river =
+  panorama +
+  `
+void main(){
+  vec3 d=normalize(point-cameraPosition);
+  vec2 p=point.xz*vec2(.042,.41);
+  float ripple=n(p+time*.29)*.65+n(p*2.66-time*.38)*.35;
+  d.y=-d.y+(ripple-.5)*.14;
+  vec3 c=vista(normalize(d));
+  gl_FragColor=vec4(mix(c*(.36+ripple*.53),skyColor*.33,smoothstep(.05,.35,d.y)),1.);
+}`;
+
+const lighting = [
+  // Key, rim, mist, density, intensity, zenith
+  [0xffad79, 0x9abbff, 0x925177, 0.005, 2.2, 0],
+  [0xff528d, 0x60daff, 0x293963, 0.008, 1.9, 0],
+  [0xb6efff, 0xc48fff, 0x344186, 0.005, 1.35, 0],
+  [0xffab94, 0x93c5ff, 0xb287a2, 0.0046, 2.35, 0x4d74ba],
+  [0xffedc3, 0x80ffed, 0x95c8bd, 0.005, 2.15, 0x398eb0],
+  [0xff60b0, 0x67dcff, 0x383576, 0.0038, 2.1, 0x091033],
+  [0xffa24e, 0x82bfff, 0xc17a62, 0.0035, 2.65, 0x5b5470],
+];
+
 export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number, art: Artwork) {
   const rng = random(951);
   const field = new T.DataTexture(
@@ -114,8 +169,13 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number, art: Ar
   field.magFilter = T.LinearFilter;
   field.minFilter = T.LinearMipMapLinearFilter;
   field.generateMipmaps = field.needsUpdate = true;
-  const backdropMap = id === 1 ? null : art.map(id === 0 ? "sunset" : "moon");
+  const world = id >= 3;
+  const [keyColor, rimColor, fogColor, density, intensity, zenith] = lighting[id];
+  const backdropMap = id === 1 ? null : art.map(world ? "worlds" : id === 0 ? "sunset" : "moon");
   const uniforms = {
+    tile: { value: new T.Vector2(((id - 3) % 2) * 0.5, id < 5 ? 0.5 : 0) },
+    hazeColor: { value: new T.Color(fogColor) },
+    skyColor: { value: new T.Color(zenith) },
     field: { value: field },
     sun: { value: sun },
     time: { value: 0 },
@@ -128,7 +188,7 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number, art: Ar
       side: T.BackSide,
       depthWrite: false,
       vertexShader,
-      fragmentShader: noise + [sunset, city, orbit][id],
+      fragmentShader: noise + (world ? worldSky : [sunset, city, orbit][id]),
     }),
   );
   dome.renderOrder = 100;
@@ -141,23 +201,24 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number, art: Ar
   scene.environmentIntensity = id === 0 ? 0.65 : 1.15;
   const ocean = new T.Mesh(
     new T.CircleGeometry(1600, 64),
-    new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader: noise + sea }),
+    new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader: noise + (world ? river : sea) }),
   );
   ocean.rotation.x = -Math.PI / 2;
   ocean.renderOrder = 90;
-  ocean.visible = id === 0;
-  const intensity = [2.2, 1.9, 1.35][id];
-  const key = new T.DirectionalLight([0xffad79, 0xff528d, 0xb6efff][id], intensity);
+  ocean.visible = id === 0 || world;
+  const key = new T.DirectionalLight(keyColor, intensity);
   key.position.copy(sun);
-  const rim = new T.DirectionalLight([0x9abbff, 0x60daff, 0xc48fff][id], 1.56);
+  const rim = new T.DirectionalLight(rimColor, 1.56);
   rim.position.set(0.53, 0.6, 0.35);
   scene.add(dome, ocean, key, rim, new T.HemisphereLight(0xc3d4ff, 0x574063, 1.16));
-  const fog = new T.FogExp2([0x925177, 0x293963, 0x344186][id], 0.005);
+  // Match distant bridges and trees to the hills below the bright sky.
+  const horizonColor = id === 3 ? 0x594d78 : id === 4 ? 0x588b82 : fogColor;
+  const fog = new T.FogExp2(horizonColor, density);
   scene.fog = fog;
   return {
     update(camera: T.Camera, time: number) {
       key.intensity = id === 2 && Math.sin(time * 1.76) > 0.996 ? 3 : intensity;
-      fog.density = (id === 1 ? 0.008 : 0.005) * Math.exp(-camera.position.y * 0.003);
+      fog.density = density * Math.exp(-camera.position.y * 0.003);
       dome.position.copy(camera.position);
       ocean.position.set(camera.position.x, 0, camera.position.z);
       uniforms.time.value = time;

@@ -376,26 +376,15 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                             onExit = { reset(null) },
                         )
                     } else {
-                        Box(Modifier.fillMaxWidth()) {
-                            // Centered compact tachometer dial above buttons
-                            TachometerDial(hud.speed, hud.boost, Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp))
-                            Column(Modifier.fillMaxWidth().alpha(touchAlpha), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (plan?.solo == false) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Row { Pad("左击", 32, renderer); Pad("右击", 64, renderer) }
-                                    Row {
-                                        Pad(weapons[hud.weapon.coerceIn(0, 3)], 128, renderer)
-                                        Pad(items[hud.item.coerceIn(0, 4)], 256, renderer, dimmed = hud.item == 0)
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                                    Row { Pad("◀", 1, renderer, wide = true); Pad("▶", 2, renderer, wide = true) }
-                                    Row {
-                                        Pad("刹车", 8, renderer)
-                                        Pad("氮气", 16, renderer, wide = cfg.auto)
-                                        if (!cfg.auto) Pad("油门", 4, renderer)
-                                    }
-                                }
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val gauge = when {
+                                maxWidth >= 620.dp -> Modifier.align(Alignment.BottomEnd).padding(end = 210.dp, bottom = 6.dp)
+                                maxWidth >= 480.dp -> Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+                                else -> Modifier.align(Alignment.BottomEnd).padding(bottom = if (plan?.solo == true) 78.dp else 128.dp)
                             }
+                            TachometerDial(hud.speed, hud.boost, gauge)
+                            MotoPads(cfg, plan?.solo == true, hud, renderer,
+                                Modifier.align(Alignment.BottomCenter).alpha(touchAlpha))
                         }
                     }
                 }
@@ -464,14 +453,11 @@ private fun MotoTopHud(hud: Hud, plan: RacePlan, audio: Boolean, onBack: () -> U
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FloatingPill("‹", onClick = onBack)
+                FloatingPill("‹", large = true, onClick = onBack)
                 if (plan.replay) {
                     Text("幽灵回放", color = cyan, fontWeight = FontWeight.Black, fontSize = 16.sp, fontStyle = FontStyle.Italic)
                 } else if (plan.solo) {
                     Text("计时挑战", color = yellow, fontWeight = FontWeight.Black, fontSize = 15.sp, fontStyle = FontStyle.Italic)
-                    hud.deltaMs?.let { d ->
-                        Text("${if (d > 0) "+" else "−"}${abs(d)}ms", color = if (d > 0) coral else Color(0xFF42FFAA), fontSize = 13.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-                    }
                 } else {
                     Text("P${hud.position}/8", color = yellow, fontWeight = FontWeight.Black, fontSize = 19.sp, fontStyle = FontStyle.Italic)
                     Text("第 ${hud.lap}/${hud.laps} 圈", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -479,7 +465,7 @@ private fun MotoTopHud(hud: Hud, plan: RacePlan, audio: Boolean, onBack: () -> U
                 Text(raceTime(hud.timer), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             }
             if (!plan.replay) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.widthIn(max = 320.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Meter(hud.hp, Color(0xFFFF4B7A), Modifier.fillMaxWidth())
                         Text("耐久 ${hud.hp.toInt()}", color = Color.White.copy(0.78f), fontSize = 9.sp)
@@ -490,14 +476,22 @@ private fun MotoTopHud(hud: Hud, plan: RacePlan, audio: Boolean, onBack: () -> U
                     }
                 }
             }
+            hud.deltaMs?.let { d ->
+                Text("${if (d > 0) "+" else "−"}${abs(d)} ms", color = if (d > 0) coral else Color(0xFF42FFAA), fontSize = 13.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${if (hud.fps > 0) "${hud.fps}" else "—"} FPS · Rust ${String.format(Locale.ROOT, "%.2f", hud.ms)} ms", color = cyan.copy(0.9f), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                if (hud.corner.isNotEmpty()) Text(
+                    hud.corner,
+                    Modifier.background(if (hud.brake) Color(0xF0BC123D) else panel, CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = if (hud.brake) Color.White else cyan, fontSize = 14.sp, fontWeight = FontWeight.Black,
+                )
             }
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                FloatingPill(if (audio) "音" else "静", cyan, onAudio)
-                FloatingPill("暂停", onClick = onPause)
+                FloatingPill(if (audio) "音" else "静", cyan, large = true, onClick = onAudio)
+                FloatingPill("暂停", large = true, onClick = onPause)
             }
             hud.road?.let { TrackMap(it, hud.dots!!, hud.ghostDist) }
         }
@@ -683,7 +677,7 @@ private fun SkillPad(label: String, bit: Int, renderer: GameRenderer, cooldown: 
 }
 
 @Composable
-private fun Pad(label: String, bit: Int, renderer: GameRenderer, wide: Boolean = false, dimmed: Boolean = false) {
+internal fun Pad(label: String, bit: Int, renderer: GameRenderer, wide: Boolean = false, dimmed: Boolean = false) {
     var pressed by remember { mutableStateOf(false) }
     val tint = when (label) {
         "刹车" -> Color(0xFFFF7A98)

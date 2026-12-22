@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  ArrowLeft,
+  Mountain,
+  CornerUpRight,
   Check,
   ChevronRight,
   ChevronsRight,
@@ -16,10 +19,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { circuits, editions, actions, keyName, paint, neon, type Session } from "./session";
+import { actions, keyName, paint, neon, type Session } from "./session";
 import { Course, raceTime } from "./instruments";
 import { colors, names, weapons } from "./simulation";
-import { medalIndex, points, standings, targets } from "./progress";
+import { routes, cupRoutes, medalIndex, points, standings, targets } from "./progress";
 import { weaponIcons, weaponNames } from "./weapons";
 
 export function Brand() {
@@ -33,11 +36,9 @@ export function Brand() {
   );
 }
 
-const setups = (s: Session) =>
-  s.profile.zh ? ["均衡", "抓地", "冲刺"] : ["Balanced", "Grip", "Sprint"];
-const difficulty = (s: Session) =>
-  s.profile.zh ? ["街头", "职业", "极限"] : ["Street", "Pro", "Elite"];
-const tracks = (s: Session) => (s.profile.zh ? ["太平洋海岸", "新九龙", "轨道尖塔"] : circuits);
+const setups = (s: Session) => (s.profile.zh ? ["均衡", "抓地", "冲刺"] : ["Balanced", "Grip", "Sprint"]);
+const difficulty = (s: Session) => (s.profile.zh ? ["街头", "职业", "极限"] : ["Street", "Pro", "Elite"]);
+
 const lapLabel = (s: Session, n: number) => s.label(n + (n === 1 ? " lap" : " laps"), n + " 圈");
 const time = (seconds: number) => (seconds ? raceTime(seconds) : "—");
 
@@ -78,12 +79,15 @@ function Home({ s }: { s: Session }) {
         </div>
       </div>
       <button className="sector" onClick={() => s.tracks("quick")}>
-        <Course sim={s.sim} preview />
+        <span className="homePhoto">
+          <Landscape id={c.track} />
+          <Course sim={s.sim} preview />
+        </span>
         <span>
           <small>
-            {t("Track select", "选择赛道")}　/　{lapLabel(s, p.laps)}
+            {t("Track select", "选择赛道")}　0{c.track + 1} / 0{routes.length}
           </small>
-          {tracks(s)[c.track]}
+          {t(routes[c.track].en, routes[c.track].zh)}
         </span>
         <ChevronRight />
       </button>
@@ -139,77 +143,112 @@ function Targets({ s, seconds }: { s: Session; seconds: number }) {
   );
 }
 
+function Landscape({ id }: { id: number }) {
+  return (
+    <span aria-hidden className="landscape" data-route={id}>
+      <i />
+    </span>
+  );
+}
+
 function TrackMenu({ s }: { s: Session }) {
-  const { profile: p, config: c } = s,
+  const { profile: p, config: c, sim } = s,
     t = s.label.bind(s);
   const trial = s.selection === "trial";
   const best = trial ? p.trial : [p.single, p.double, c.best][p.laps - 1];
+  const id = c.track,
+    r = routes[id],
+    title = trial ? t("Time trial", "计时挑战") : t("Track select", "选择赛道");
+  const elevation = sim.road.table.filter((_, i) => i % 7 === 1);
+  const rise = Math.round(Math.max(...elevation) - Math.min(...elevation));
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = list.current!;
+    const card = strip.children[id] as HTMLElement;
+    strip.scrollTo({ left: card.offsetLeft - (strip.clientWidth - card.offsetWidth) / 2 });
+  }, [id]);
   return (
-    <>
-      {tracks(s).map((name, i) => (
-        <button
-          key={name}
-          className="circuitChoice"
-          aria-pressed={i === c.track}
-          onClick={() => s.select(i)}
-        >
-          <b>0{i + 1}</b> {name}
-          <span>{editions[i]}</span>
+    <section className="destinations" role="dialog" aria-label={title}>
+      <div className="vista" key={id}>
+        <Landscape id={id} />
+      </div>
+      <header>
+        <button className="close" aria-label={t("Back", "返回")} onClick={() => s.pause()}>
+          <ArrowLeft />
         </button>
-      ))}
-      <p className="specRow">
-        <Map />
-        {(s.sim.road.length / 1000).toFixed(2)} KM
+        {title}
+        <Course sim={sim} preview />
         <span>
-          {p.zh
-            ? ["连续弯道", "城市发夹弯", "腾空飞跃"][c.track]
-            : ["Flowing bends", "Tight hairpins", "Low gravity"][c.track]}
+          0{id + 1}　/　0{routes.length}
         </span>
-      </p>
-      {trial ? (
-        <>
-          <Targets s={s} seconds={best[c.track]} />
-          <p>
-            {t(
-              "One solo lap. Your fastest run returns as a ghost. No rivals or items.",
-              "单人飞驰一圈，挑战自己的最佳影子。没有对手和道具。",
-            )}
-          </p>
-        </>
-      ) : (
-        <>
-          <div className="row">
-            {[1, 2, 3].map((n) => (
-              <button
-                key={n}
-                aria-pressed={p.laps === n}
-                onClick={() => {
-                  s.changeProfile({ laps: n });
-                }}
-              >
-                {lapLabel(s, n)}
-              </button>
-            ))}
+      </header>
+      <div className="location" key={r.en}>
+        <small style={{ color: r.color }}>
+          {r.place}　 /　 {r.tag}
+        </small>
+        <h2>{t(r.en, r.zh)}</h2>
+        <div>
+          <Map /> {(sim.road.length / 1000).toFixed(2)} km
+          <Mountain /> {t("Relief", "落差")} {rise} m<span>{t(r.terrain[0], r.terrain[1])}</span>
+        </div>
+      </div>
+      <div className="routeStrip" ref={list}>
+        {routes.map((route, i) => (
+          <button
+            key={route.en}
+            className="circuitChoice"
+            aria-pressed={i === id}
+            onClick={() => s.select(i)}
+          >
+            <Landscape id={i} />
+            <b>0{i + 1}</b>
+            {i === id && <Check />}
+            <strong>{t(route.en, route.zh)}</strong>
+          </button>
+        ))}
+      </div>
+      <footer>
+        {trial ? (
+          <div className="trialSetup">
+            <p>{t("One solo lap against your fastest ghost", "单人计时一圈，挑战自己的最快影子")}</p>
+            <Targets s={s} seconds={best[id]} />
           </div>
-          <Difficulty s={s} />
-        </>
-      )}
-      <p className="specRow">
-        <Timer />
-        {t("Best time", "最佳成绩")}
-        <span>{time(best[c.track])}</span>
-      </p>
-      {!trial && (
-        <p className="specRow">
-          <Flag />
-          {t("Best lap", "最快单圈")}
-          <span>{time(c.lap[c.track])}</span>
-        </p>
-      )}
-      <button className="primaryAction" onClick={() => s.start(s.selection)}>
-        {trial ? t("Start time trial", "开始计时") : t("Quick race", "快速比赛")} <ChevronsRight />
-      </button>
-    </>
+        ) : (
+          <>
+            <div className="eventOption">
+              <p>{t("Race distance", "比赛圈数")}</p>
+              <div className="row">
+                {[1, 2, 3].map((n) => (
+                  <button
+                    key={n}
+                    aria-pressed={p.laps === n}
+                    onClick={() => s.changeProfile({ laps: n })}
+                  >
+                    {lapLabel(s, n)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="eventOption">
+              <Difficulty s={s} />
+            </div>
+          </>
+        )}
+        <div className="localTime">
+          <p>
+            {t("Best time", "最佳成绩")} <span>{time(best[id])}</span>
+          </p>
+          {!trial && (
+            <p>
+              {t("Best lap", "最快单圈")} <span>{time(c.lap[id])}</span>
+            </p>
+          )}
+        </div>
+        <button className="primaryAction" onClick={() => s.start(s.selection)}>
+          {trial ? t("Start time trial", "开始计时") : t("Quick race", "快速比赛")} <ChevronsRight />
+        </button>
+      </footer>
+    </section>
   );
 }
 
@@ -364,9 +403,9 @@ function Cup({ s }: { s: Session }) {
               "三站比赛，每站两圈。总积分最高者夺冠，平分时以最后一站的名次决定胜负。",
             )}
           </p>
-          {tracks(s).map((name, i) => (
-            <div key={name} className={"roundRow " + (completed === i ? "current" : "")}>
-              {i < completed ? <Check /> : <Flag />} {name}
+          {cupRoutes.map(({ en, zh }, i) => (
+            <div key={en} className={"roundRow " + (completed === i ? "current" : "")}>
+              {i < completed ? <Check /> : <Flag />} {t(en, zh)}
               <span>{i < completed ? "P" + (p.rounds[i].indexOf(0) + 1) : "0" + (i + 1)}</span>
             </div>
           ))}
@@ -424,7 +463,7 @@ function SettingsPanel({ s }: { s: Session }) {
     <>
       {settings && (
         <>
-          {(["auto", "guide"] as const).map((k) => (
+          {(["auto", "guide", "mirror"] as const).map((k) => (
             <button
               key={k}
               className="toggle"
@@ -434,10 +473,26 @@ function SettingsPanel({ s }: { s: Session }) {
                 s.changeProfile({ [k]: !p[k] });
               }}
             >
-              {k === "auto" ? t("Auto throttle", "自动油门") : t("Racing line", "弯道引导线")}
+              {k === "auto"
+                ? t("Auto throttle", "自动油门")
+                : k === "guide"
+                  ? t("Racing line & brake cues", "引导线与刹车提示")
+                  : t("Left-handed controls", "左手油门 · 右手转向")}
               <b>{p[k] ? t("ON", "开") : t("OFF", "关")}</b>
             </button>
           ))}
+          <p>{t("Stick & touch sensitivity", "摇杆与滑动转向灵敏度")}</p>
+          <div className="row">
+            {(p.zh ? ["细腻", "标准", "灵敏"] : ["Smooth", "Standard", "Quick"]).map((label, i) => (
+              <button
+                key={label}
+                aria-pressed={p.sensitivity === i}
+                onClick={() => s.changeProfile({ sensitivity: i })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <p>{t("Graphics", "画质")}</p>
           <div className="row">
             {(p.zh ? ["低", "中", "高", "极致"] : ["Low", "Medium", "High", "Overdrive"]).map((v, i) => (
@@ -476,6 +531,15 @@ function SettingsPanel({ s }: { s: Session }) {
       )}
       {!settings && (
         <div className="drivingTips">
+          {s.touch && (
+            <p>
+              <CornerUpRight />
+              {t(
+                "Slide across the arrows to steer. Stay near the centre for fine adjustments. Slide between pedals without lifting.",
+                "按住方向区左右滑，靠近中间可微调。油门、刹车和氮气之间可直接滑动切换。",
+              )}
+            </p>
+          )}
           <p>
             <Zap />
             {t(
@@ -486,8 +550,8 @@ function SettingsPanel({ s }: { s: Session }) {
           <p>
             <Gauge />
             {t(
-              "Follow the arrows. When they turn orange, brake before the bend and lean in.",
-              "沿箭头入弯，变橙色时先刹车，再向弯内压车。",
+              "Brake on the red cue. Lean through the inside near the suggested speed to earn 12 nitro.",
+              "看到红色提示时刹车，接近建议速度贴内线压弯，获得 12 点氮气。",
             )}
           </p>
           <p>
@@ -583,6 +647,13 @@ function RaceSummary({ s }: { s: Session }) {
             {t("Best chain", "最高连击")}
             <span>×{stats.chain}</span>
           </p>
+          <p className="specRow">
+            <CornerUpRight />
+            {t("Clean apexes", "精准压弯")}
+            <span>
+              {stats.clean} / {stats.turns}
+            </span>
+          </p>
           {!trial && (
             <p>
               {t("Draft passes", "尾流超车")}　{stats.passes}　 /　 {stats.kos} KO
@@ -639,6 +710,7 @@ export function Panel({ s }: { s: Session }) {
   const m = s.mode,
     t = s.label.bind(s);
   if (m === "ready") return <Home s={s} />;
+  if (m === "tracks") return <TrackMenu s={s} />;
   const done = m === "finished",
     cup = s.event === "cup",
     rounds = s.profile.rounds.length;
@@ -647,7 +719,6 @@ export function Panel({ s }: { s: Session }) {
     garage: t("Garage", "车库"),
     settings: t("Settings", "设置"),
     controls: t("Controls", "操作指南"),
-    tracks: s.selection === "trial" ? t("Time trial", "计时挑战") : t("Track select", "选择赛道"),
     paused: t("Paused", "比赛暂停"),
     cup: t("Neon Cup", "霓虹杯"),
     racing: "",
@@ -660,7 +731,7 @@ export function Panel({ s }: { s: Session }) {
         : t("Race complete", "完赛"),
   }[m];
   const wide = (done && !s.sim.solo) || (m === "cup" && rounds > 0 && rounds < 3);
-  const side = m === "garage" || m === "tracks";
+  const side = m === "garage";
   return (
     <div className={side ? "sidePanel" : "veil"}>
       {m === "garage" && (
@@ -678,10 +749,9 @@ export function Panel({ s }: { s: Session }) {
         <small>
           {cup && (done || m === "paused") ? "NEON CUP　/　0" + (s.round + 1) : "MOTORUSH"}
           {"　//　"}
-          {m === "cup" ? "GRAND PRIX" : circuits[s.track]}
+          {m === "cup" ? "GRAND PRIX" : t(routes[s.track].en, routes[s.track].zh)}
         </small>
         <h2>{title}</h2>
-        {m === "tracks" && <TrackMenu s={s} />}
         {m === "garage" && <Garage s={s} />}
         {m === "cup" && <Cup s={s} />}
         {(m === "settings" || m === "controls") && <SettingsPanel s={s} />}

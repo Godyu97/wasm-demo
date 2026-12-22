@@ -7,7 +7,7 @@ const modules = [
     id: "moto",
     name: "MotoRush",
     title: "摩托竞速",
-    description: "驾驶摩托穿越三条霓虹赛道，挑战极速。",
+    description: "从富士山到上海外滩，在七条赛道压弯超车。",
   },
   {
     id: "arena",

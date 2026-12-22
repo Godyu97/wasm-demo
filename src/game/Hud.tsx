@@ -1,8 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   HandFist,
+  ChevronsUp,
+  CirclePause,
   Keyboard,
   Pause,
   Settings,
@@ -17,57 +19,129 @@ import { itemIcons, weaponIcons, weaponNames, itemNames } from "./weapons";
 import { Panel } from "./menus";
 export { Brand } from "./menus";
 
+type Finger = { action: C; steer?: number };
+
 function TouchControls({ session }: { session: Session }) {
   const t = session.label.bind(session);
-  const controls = [
-    { key: C.Left, name: "Steer left", icon: <ArrowLeft /> },
-    { key: C.Right, name: "Steer right", icon: <ArrowRight /> },
-    {
-      key: C.StrikeLeft,
-      name: "Attack left",
-      icon: (
-        <>
-          <HandFist />L
-        </>
-      ),
-    },
-    {
-      key: C.StrikeRight,
-      name: "Attack right",
-      icon: (
-        <>
-          R<HandFist />
-        </>
-      ),
-    },
-    { key: C.Brake, name: "Brake", icon: t("Brake", "刹车") },
-    { key: C.Gas, name: "Throttle", icon: t("Gas", "油门") },
-    { key: C.Nitro, name: "Nitro", icon: <Zap /> },
-  ];
+  const { auto, mirror } = session.profile;
+  const fingers = useRef(new Map<number, Finger>());
+  const [pressed, setPressed] = useState(0);
+
+  // Capture on the deck, not on an individual pedal. A thumb can change
+  // pedals in one stroke while another finger keeps steering or attacking.
+  function sync(deck: HTMLDivElement) {
+    let held = 0;
+    let axis: number | null = null;
+    for (const finger of fingers.current.values()) {
+      if (finger.steer != null) axis = finger.steer;
+      else held |= finger.action;
+    }
+    session.setTouch(held, axis);
+    deck.style.setProperty("--steer", String(axis ?? 0));
+    setPressed(held | (axis ? (axis < 0 ? C.Left : C.Right) : 0));
+  }
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const finger = fingers.current.get(e.pointerId);
+    if (!finger) return;
+    if (finger.action === C.Left || finger.action === C.Right) {
+      const bar = e.currentTarget.querySelector(".steering")!.getBoundingClientRect();
+      const x = ((e.clientX - bar.left) / bar.width) * 2 - 1;
+      finger.steer = Math.sign(x) * Math.min(1, Math.max(0, Math.abs(x) - 0.07) / 0.6);
+    } else if (finger.action & (C.Gas | C.Brake | C.Nitro)) {
+      const target = document
+        .elementFromPoint(e.clientX, e.clientY)
+        ?.closest<HTMLButtonElement>(".pedals button");
+      if (target) finger.action = Number(target.dataset.action);
+    }
+    sync(e.currentTarget);
+  }
+  function end(e: PointerEvent<HTMLDivElement>) {
+    if (fingers.current.delete(e.pointerId)) sync(e.currentTarget);
+  }
+  const control = (action: C, label: string, icon: ReactNode, className = "") => (
+    <button
+      data-action={action}
+      aria-label={label}
+      aria-pressed={!!(pressed & action)}
+      className={className}
+      onClick={(e) => {
+        if (!e.detail) {
+          session.input(action, true);
+          session.input(action, false);
+        }
+      }}
+    >
+      {icon}
+    </button>
+  );
   return (
     <div
+      className="touchControls"
       style={{ opacity: session.config.opacity / 100 }}
-      data-auto={session.profile.auto}
-      className="touchControls absolute inset-0 pointer-events-none"
+      data-auto={auto}
+      data-mirror={mirror}
+      onPointerDown={(e) => {
+        const action = Number((e.target as Element).closest<HTMLButtonElement>("button")?.dataset.action);
+        if (!action) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        fingers.current.set(e.pointerId, { action });
+        move(e);
+      }}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
     >
-      {controls.map((c) => (
-        <button
-          key={c.key}
-          aria-label={c.name}
-          data-action={c.key}
-          hidden={
-            (session.profile.auto && c.key === C.Gas) ||
-            (session.sim.solo && (c.key === C.StrikeLeft || c.key === C.StrikeRight))
-          }
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            session.input(c.key, true);
-          }}
-          onLostPointerCapture={() => session.input(c.key, false)}
-        >
-          {c.icon}
-        </button>
-      ))}
+      <div className="steering">
+        {control(C.Left, t("Steer left", "左转"), <ArrowLeft />)}
+        {control(C.Right, t("Steer right", "右转"), <ArrowRight />)}
+        <i />
+      </div>
+      <div className="pedals">
+        {control(
+          C.Brake,
+          t("Brake", "刹车"),
+          <>
+            <CirclePause />
+            {t("Brake", "刹车")}
+          </>,
+          "brakePedal",
+        )}
+        {control(C.Nitro, t("Nitro", "氮气"), <Zap fill="currentColor" />, "boostPedal")}
+        {!auto &&
+          control(
+            C.Gas,
+            t("Throttle", "油门"),
+            <>
+              <ChevronsUp />
+              {t("Gas", "油门")}
+            </>,
+            "gasPedal",
+          )}
+      </div>
+      {!session.sim.solo && (
+        <>
+          {control(
+            C.StrikeLeft,
+            t("Attack left", "左击"),
+            <>
+              <HandFist />
+              {t("L", "左击")}
+            </>,
+            "punch leftPunch",
+          )}
+          {control(
+            C.StrikeRight,
+            t("Attack right", "右击"),
+            <>
+              {t("R", "右击")}
+              <HandFist />
+            </>,
+            "punch rightPunch",
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -86,6 +160,8 @@ export default function Hud({ session, mode, sound }: { session: Session; mode: 
     <div
       lang={p.zh ? "zh-CN" : "en"}
       data-mode={mode}
+      data-mirror={p.mirror}
+      data-auto={p.auto}
       className="hud absolute inset-0 pointer-events-none"
     >
       <div className="shading absolute inset-0" />
@@ -131,11 +207,7 @@ export default function Hud({ session, mode, sound }: { session: Session; mode: 
               </button>
             )}
             {mode === "racing" && (
-              <button
-                aria-label={t("Pause", "暂停")}
-                title="Pause (Esc)"
-                onClick={() => session.pause()}
-              >
+              <button aria-label={t("Pause", "暂停")} title="Pause (Esc)" onClick={() => session.pause()}>
                 <Pause fill="currentColor" />
               </button>
             )}

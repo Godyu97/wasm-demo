@@ -5,6 +5,17 @@ import org.junit.Test
 
 class MotoTest {
     private val order=(0..7).toList()
+    @Test fun sevenRoutesHaveIndividualMedals() {
+        assertEquals(7, circuits.size)
+        assertEquals(circuits.size, circuitTraits.size)
+        assertEquals(circuits.size, circuitTags.size)
+        assertEquals(circuits.size, targets.size)
+        for (id in circuits.indices) {
+            targets[id].forEachIndexed { rank, seconds -> assertEquals(rank, medalIndex(id, seconds.toFloat())) }
+            assertEquals(-1, medalIndex(id, targets[id].last() + .01f))
+        }
+    }
+
     @Test fun lockedDifficultyTieBreakAndNewSeason(){
         val first=Cup().append(Setup(level=2),order)
         val next=first.plan(Setup())

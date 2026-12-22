@@ -8,6 +8,28 @@ import android.opengl.GLUtils
 import androidx.core.graphics.createBitmap
 import kotlin.math.*
 
+internal fun blossomBitmap(): Bitmap {
+    val bitmap = createBitmap(256, 256)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val rng = SeededRng(1208)
+    repeat(115) {
+        val a = rng.next() * 6.283f
+        val r = 93f * sqrt(rng.next())
+        val x = 128f + cos(a) * r
+        val y = 128f + sin(a) * r
+        val tint = 50f + y * .41f - rng.next() * 44f
+        repeat(55) {
+            val radius = rng.next() * 26f
+            val angle = rng.next() * 6.283f
+            val green = (256f - tint + rng.next() * 90f).toInt().coerceIn(60, 255)
+            paint.color = Color.rgb(255, green, min(255, green + 32))
+            canvas.drawCircle(x + radius * sin(angle), y + radius * cos(angle), 1.3f + rng.next() * 5f, paint)
+        }
+    }
+    return bitmap
+}
+
 internal fun uploadTexture(
     bitmap: Bitmap,
     repeatX: Boolean = false,
@@ -45,9 +67,9 @@ internal fun uploadRawRgba(w: Int, h: Int, pixels: ByteArray, repeat: Boolean = 
     return ids[0]
 }
 
-internal fun loadAssetBitmap(assets: AssetManager, name: String): Bitmap? =
+internal fun loadAssetBitmap(assets: AssetManager, name: String, sampleSize: Int = 1): Bitmap? =
     try {
-        assets.open("$name.webp").use { BitmapFactory.decodeStream(it) }
+        assets.open("$name.webp").use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sampleSize }) }
     } catch (_: Exception) {
         null
     }
@@ -469,7 +491,8 @@ internal fun finishStripeBitmap(): Bitmap = createBitmap(1024, 64).apply {
 // Trackside sponsor board (Web architecture.ts).
 internal fun sponsorBitmap(id: Int): Bitmap = createBitmap(768, 256).apply {
     val c = Canvas(this)
-    val color = intArrayOf(0xFFFF5B45.toInt(), 0xFFFF2880.toInt(), 0xFF32E7FF.toInt())[id]
+    val color = intArrayOf(0xFFFF5B45.toInt(), 0xFFFF2880.toInt(), 0xFF32E7FF.toInt(),
+        0xFFFFA0BB.toInt(), 0xFF73FFCA.toInt(), 0xFFFF6BEC.toInt(), 0xFFFFC257.toInt())[id]
     c.drawColor(0xFF090C19.toInt())
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     p.color = color
@@ -481,11 +504,12 @@ internal fun sponsorBitmap(id: Int): Bitmap = createBitmap(768, 256).apply {
     p.color = 0xFFEEF7FF.toInt()
     p.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     p.textSize = 110f
-    c.drawText(arrayOf("VOLT R7", "NOVA", "ORBITAL")[id], 208f, 146f, p)
+    c.drawText(arrayOf("VOLT R7", "NOVA", "ORBITAL", "FUJI", "LI RIVER", "SHANGHAI", "BROOKLYN")[id], 208f, 146f, p)
     p.color = color
     p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     p.textSize = 29f
-    c.drawText(arrayOf("P A C I F I C  /  0 1", "K O W L O O N  /  0 2", "S P I R E  /  0 3")[id], 218f, 194f, p)
+    c.drawText(arrayOf("P A C I F I C  /  0 1", "K O W L O O N  /  0 2", "S P I R E  /  0 3",
+        "J A P A N  /  0 4", "G U I L I N  /  0 5", "S H A N G H A I  /  0 6", "N E W  Y O R K  /  0 7")[id], 218f, 194f, p)
     c.restore()
     p.color = 0x3B080C14
     for (y in 0 until 256 step 4) c.drawRect(0f, y.toFloat(), 768f, y + 1f, p)

@@ -88,3 +88,23 @@ Exactly four tall narrow contiguous wall texture samples side by side, equal wid
 ```
 
 </details>
+
+## World route art
+
+The built-in ImageGen tool generated two original texture atlases, encoded as WebP. Both clients use the full atlases with texture coordinates. The horizontal split of `public/moto/worlds.webp` is at 50%. The top two panoramas are Fuji and Guilin, the bottom two are Shanghai and New York. `public/moto/classics.webp` contains the three original circuits in vertical order for destination selection.
+
+### Generation prompt for worlds.webp
+
+Use case: stylized-concept. One production-ready landscape texture atlas for the original 3D motorbike racing game MotoRush. 3072 x 1728 wide landscape canvas. EXACTLY 2 by 2 grid with four equal landscape rectangular panoramas touching edge-to-edge, split exactly on the center lines. Absolutely no frames, spacing, lines or text. Each panel must work as an independent scenic distant background viewed from just above water. Elegant premium cinematic 3D matte paintings, photographic realism, clear bold silhouettes, luminous light, intricate fine detail. Keep the important peaks in the central horizontal 60% of each panel, bold upper sky space, level horizons at 74% height, open dark water foreground along bottom 25% in every frame. All four environments seen across open water. No roads or paths anywhere. No foreground objects, no people, no vehicles. No lettering or logos.
+TOP LEFT: Japan. An enormous beautifully detailed snow capped Mount Fuji centered across Lake Kawaguchi in spring, blushing pink summit, multiple layers of dark indigo foothills with sparse golden lights, pastel luminous red orange sun just left of peak in a salmon pink and blue dawn with streaky high clouds.
+TOP RIGHT: China. Li River in Guilin. Brilliant jade-green and teal forested limestone karst spires with sculpted pale vertical rock faces receding on both sides into atmospheric mist, ethereal opal morning sunlight breaking through, turquoise sky, soft glowing golden mist over emerald river, otherworldly sunbeams, faint birds.
+BOTTOM LEFT: Shanghai futuristic skyline lit up at night as seen across the Huangpu from the Bund. Unmistakable Oriental Pearl tower near center with glowing pink spheres, sweeping tall Shanghai Tower, and lit Shanghai world financial center. Dense extravagant hot pink and electric cyan illumination, brilliant jewel toned lights against deep midnight blue sky, dramatic purple clouds, reflections.
+BOTTOM RIGHT: New York Manhattan at golden hour seen from across the East River, amber sun glinting off spectacular art deco skyscrapers, Empire State Building near center, warm glowing windows, golden peach sun and tangerine clouds, sharp contrasting navy shadows, reflective water. No bridges.
+Composition locked: keep every landscape fully inside its rectangular quadrant.
+
+### Generation prompt for classics.webp
+
+Use case: stylized-concept. A single racing game landscape atlas for MotoRush. One square canvas split into THREE separate wide cinematic panoramas stacked vertically in equal height strips with horizontal cuts exactly at one third and two thirds. Three edge-to-edge images of the same size, each exactly 3:1 aspect ratio, no frames, gutters, outlines or dividers. Each strip is a different scene. Dramatic premium AAA racing game key art, fine photographic realism, gorgeous luminous detail, cinematic glossy atmosphere, saturated but tasteful. No text, no logos, no people or vehicles. No HUD or UI. Keep primary feature close to center in each panel.
+TOP THIRD: Pacific Coast Highway high above western California's rugged sea cliffs at sunset. Huge coral peach sunset disc over indigo sea, silhouette palms to the right, springy sweeping wet highway hugging cliffs below with cyan guard rails, colorful magenta clouds.
+MIDDLE THIRD: Futuristic Kowloon Hong Kong dense metropolitan canyon of dark glass towers at blue hour. A rain-slick expressway and tunnel snaking through the densely packed buildings, neon red and cyan illuminated signage without legible words, streaks of light, moody blue light fog.
+BOTTOM THIRD: Orbital Spire. A huge impossibly close detailed silver blue moon suspended above an orbital racing track in the stars, violet and azure nebula, towering futuristic silver spires and luminous cyan racing rings across an elevated swooping highway in the foreground. Atmospheric epic.

@@ -56,6 +56,7 @@ export const enum Signal {
   Draft = 8192,
   Pass = 16384,
   Launch = 32768,
+  Apex = 65536,
 }
 export const enum Control {
   Left = 1,
@@ -165,6 +166,15 @@ export class Simulation {
   }
   solo = false;
   gates: { s: number; x: number; radius: number }[] = [];
+  get turnSpeed() {
+    return this.race.turn_speed();
+  }
+  get turnDistance() {
+    return this.race.turn_distance();
+  }
+  get brakeNow() {
+    return this.race.brake_now();
+  }
   get draft() {
     return this.race.draft();
   }
@@ -214,6 +224,8 @@ export class Simulation {
       laps: Array.from({ length: this.now[3] }, (_, i) => this.race.lap_time(i)),
       gates: this.score,
       chain: this.race.longest_chain(),
+      clean: this.race.clean_turns(),
+      turns: this.race.turn_count() * this.now[3],
       passes: this.race.draft_passes(),
       peak: this.race.top_speed() * 3.6,
       kos: this.race.knockdowns(),

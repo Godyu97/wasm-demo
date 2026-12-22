@@ -13,6 +13,7 @@ pub struct Bike {
     pub roll_rate: f32,
     pub pitch: f32,
     pub steer: f32,
+    pressure: f32,
     pub slip: f32,
     pub yaw: f32,
     pub hp: f32,
@@ -46,6 +47,10 @@ pub struct Input {
 }
 
 impl Bike {
+    pub(crate) fn brake_force(&self) -> f32 {
+        [26., 32., 23.][self.tune as usize]
+    }
+
     pub fn grid(i: usize) -> Self {
         let (x, s) = [
             (0., 0.),
@@ -110,10 +115,10 @@ impl Bike {
         }
         // Street, grip, sprint. More downforce trades straight-line speed
         // for braking and less drift. All three share the same hard limiter.
-        let (drag_scale, brake_force, drift_scale, response) = match self.tune {
-            1 => (1.16, 32., 0.72, 15.),
-            2 => (0.85, 23., 1.18, 10.),
-            _ => (1., 26., 1., 12.),
+        let (drag_scale, drift_scale, response) = match self.tune {
+            1 => (1.16, 0.72, 15.),
+            2 => (0.85, 1.18, 10.),
+            _ => (1., 1., 12.),
         };
         let p = track.at(self.s);
         let curve = p[6];
@@ -136,13 +141,33 @@ impl Bike {
         }
 
         let previous = self.steer;
+        let v = self.speed;
+        let fast = ((v - 32.) / 44.).clamp(0., 1.);
         let stick = if can_drive {
             input.steer * if self.height > 0. { 0.35 } else { 1. }
         } else {
             0.
         };
-        self.steer += (stick - self.steer) * dt * response;
-        let v = self.speed;
+        // Give taps a short, precise stroke at speed. Returning to neutral or
+        // crossing centre is faster than winding on lock. A held key or stick
+        // can still reach full lean even at the limiter.
+        let unwinding = stick * previous < 0. || stick.abs() < previous.abs();
+        let rate = if unwinding {
+            26.
+        } else {
+            response + 4. - 5. * fast
+        };
+        self.steer += (stick - previous) * dt * rate;
+        // The lever bites immediately, then builds pressure. Release it
+        // quickly to settle the chassis before powering out of a corner.
+        self.pressure += (input.brake - self.pressure)
+            * dt
+            * if input.brake > self.pressure {
+                14.
+            } else {
+                32.
+            };
+        let brake = input.brake * 0.35 + self.pressure * 0.65;
         let gas = if turbo {
             1.
         } else if can_drive {
@@ -151,7 +176,7 @@ impl Bike {
             0.
         };
         // Combined slip: trail braking and excess lateral load reduce available grip.
-        let demand = v * v * curve.abs() / 36. + self.steer.abs() * 0.22 + input.brake * 0.16;
+        let demand = v * v * curve.abs() / 36. + self.steer.abs() * 0.18 + brake * brake * 0.16;
         let drift = if self.slide > 0. {
             1.
         } else {
@@ -164,7 +189,8 @@ impl Bike {
             + 0.00266 * v * v * drag_scale
             + self.slip * 8.
             + (if track.id == 2 { 6. } else { 9.81 }) * p[5].sin();
-        let acc = push - drag - input.brake * brake_force;
+        let engine_brake = (1. - gas) * (1. - brake) * (v * 0.045).min(2.4);
+        let acc = push - drag - brake * self.brake_force() - engine_brake;
         self.speed = (v + dt * acc).clamp(0., 83.);
         self.pitch += ((acc * 0.004).clamp(-0.09, 0.07) - self.pitch) * dt * 7.;
         let authority = (v / 11.).min(1.);
@@ -172,22 +198,28 @@ impl Bike {
         let target =
             (-0.63 * self.steer - curve * v * v * 0.013).clamp(-0.86, 0.86) * authority + wobble;
         // Damped roll response. A brief opposite lock initiates the roll.
-        self.roll_rate += ((target - self.lean) * 86. - self.roll_rate * 14.) * dt;
+        self.roll_rate += ((target - self.lean) * 124. - self.roll_rate * 18.) * dt;
         self.lean += self.roll_rate * dt;
-        let counter = (self.steer - previous) * -1.45;
-        let line = self.steer * (7.9 + 0.055 * v) * authority;
+        let counter = (self.steer - previous) * -0.72;
+        let line = self.steer * (8.6 + 0.034 * v) * authority;
         // Saturating lateral force keeps counter-steering effective in a
         // hairpin. Releasing the throttle or braking buys extra line control.
-        let outward = (-curve * v * v * (0.12 + 0.13 * self.slip)).clamp(-10., 10.)
-            * (0.74 + 0.26 * gas - 0.18 * input.brake)
+        let outward = (-curve * v * v * (0.095 + 0.14 * self.slip)).clamp(-9.5, 9.5)
+            * (0.72 + 0.28 * gas - 0.18 * brake)
             * drift_scale;
         let skid = if self.slide > 0. {
             7. * (time * 10.).sin()
         } else {
             0.
         };
-        let damping = if can_drive { 7.8 * grip } else { 1.65 };
-        self.vx += ((line + outward + skid - self.vx) * damping + counter * 32.) * dt;
+        let damping = if !can_drive {
+            1.65
+        } else if unwinding || stick * self.vx < 0. {
+            15. * grip
+        } else {
+            10. * grip
+        };
+        self.vx += (line + outward + skid - self.vx) * damping * dt;
         self.vx = self.vx.clamp(-16., 16.);
         self.x += self.vx * dt;
         self.yaw += ((-self.vx / (v + 8.) - counter + self.slip * 0.28 * self.steer + wobble)

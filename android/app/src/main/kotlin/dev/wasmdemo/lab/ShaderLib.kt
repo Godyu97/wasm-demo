@@ -308,6 +308,32 @@ internal class ShaderLib {
                     float shine = max(0.0, 1.0 - r * 3.7);
                     c += vec3(1.29, 0.34, 0.07) * pow(shine, 3.0) * (0.2 + smoothstep(0.35, 0.69, wave) * 2.0);
                     c += vec3(2.0, 1.3, 0.55) * smoothstep(0.46, 0.65, wave) * (1.0 - smoothstep(0.0, 0.085, r));
+                } else if (uMode > 4.5) {
+                    // 5..8: world panoramas, 9..12: their river reflections.
+                    float tile = mod(uMode - 5.0, 4.0);
+                    bool water = uMode > 8.5;
+                    float wave = 0.5;
+                    if (water) {
+                        d = normalize(vWorld - uEye);
+                        wave = n(vWorld.xz * vec2(0.055,0.4) + uTime*0.29);
+                        d.y = -d.y + (wave - 0.5)*0.1;
+                    }
+                    float angle = atan(d.x, -d.z) + 0.22;
+                    vec2 uv = vec2(0.5 + angle*0.49, 0.782 - asin(clamp(d.y,-1.0,1.0))*1.34);
+                    vec2 offset = vec2(mod(tile,2.0), floor(tile*0.5));
+                    vec3 photo = texture2D(uTex, 0.5*(offset + clamp(uv,0.014,0.986))).rgb;
+                    vec3 mist = tile < 0.5 ? vec3(0.72,0.51,0.64) :
+                        tile < 1.5 ? vec3(0.51,0.80,0.76) :
+                        tile < 2.5 ? vec3(0.18,0.14,0.38) : vec3(0.90,0.47,0.31);
+                    float haze = fbm(d.xz*5.0/(abs(d.y)+0.35)+uTime*0.007);
+                    vec3 sky = mix(mist,vec3(0.12,0.19,0.36),smoothstep(0.02,0.55,d.y+haze*0.15));
+                    float ridge = (fbm(normalize(d.xz + 0.0001)*11.0)-0.32)*0.41;
+                    sky *= 0.42 + 0.58*smoothstep(ridge-0.002, ridge+0.002, d.y);
+                    float weight = (1.0-smoothstep(0.64,1.0,abs(angle)))*smoothstep(0.02,0.18,uv.y);
+                    c = mix(sky,photo,weight);
+                    if (water) c *= 0.63 + 0.32*wave;
+                    gl_FragColor = vec4(c,1.0);
+                    return;
                 } else {
                     // 4: Arena twilight panorama with procedural stars, crisp moon, haze & city silhouette texture
                     float u = fract(0.5 + atan(d.x, -d.z) * 0.159155);

@@ -25,7 +25,7 @@ class RacingTest {
         val prefs=context.getSharedPreferences("testCup",0)
         prefs.edit().clear().commit()
         try {
-            for(event in listOf(Event.CUP,Event.TRIAL)) for(track in 0..2) {
+            for(event in listOf(Event.CUP,Event.TRIAL)) for(track in (if (event == Event.CUP) 0..2 else circuits.indices)) {
                 val store=MotoStore(prefs)
                 val plan=RacePlan(event,if(event==Event.CUP) store.cup.plan(Setup(weapon=2,tune=1)) else Setup(track))
                 val cfg=plan.setup
@@ -33,6 +33,9 @@ class RacingTest {
                 Circuit(track.toUByte()).use { race ->
                     race.configure(cfg.track.toUByte(),cfg.weapon.toUByte(),cfg.level.toUByte(),cfg.laps.toUByte(),plan.solo,cfg.tune.toUByte())
                     val road=race.road().floats()
+                    val cue = race.guidance().floats()
+                    assertTrue(cue[0] > 0f && cue[1] != 0f && cue[4] >= 2f)
+                    assertEquals(0f, cue[3], 0f)
                     var s=race.frame(0.0,0u,0u,0f).floats()
                     assertEquals(cfg.weapon,s[25].toInt())
                     val t=Trace()

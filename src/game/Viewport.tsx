@@ -20,7 +20,8 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
   const art = useMemo(() => new Artwork(), []);
   const { body, lights, quality: cap } = session.config,
     track = session.track,
-    showroom = session.showroom;
+    showroom = session.showroom,
+    raceTrack = showroom ? -1 : track;
   const [penalty, setPenalty] = useState(0);
   const still = showroom || session.mode === "finished";
   const tier = still ? cap : Math.max(0, cap - penalty);
@@ -45,24 +46,27 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
       Object.assign(gl.info, { autoReset: prior });
     };
   }, [gl]);
+  // Keep the showroom, lighting and reflections alive while browsing routes.
+  useEffect(() => {
+    if (showroom) void art.load(false, track);
+  }, [art, showroom, track]);
   useEffect(() => {
     lens.reset();
     performanceWindow.current.started = false;
 
     let cancelled = false;
-    art.load(showroom, track).then(() => {
+    art.load(showroom, raceTrack).then(() => {
       if (cancelled) return;
       stage.current = showroom
         ? garage(scene, gl, session, art)
         : buildScene(scene, gl, session, lens, art);
-      if (showroom) void art.load(false, track);
     });
     return () => {
       cancelled = true;
       stage.current?.dispose();
       stage.current = null;
     };
-  }, [session, gl, scene, lens, showroom, track, body, lights, art]);
+  }, [session, gl, scene, lens, showroom, raceTrack, body, lights, art]);
   useFrame(({ camera }, dt) => {
     session.pad.poll(session);
     if (!stage.current || session.showroom !== showroom || session.track !== track) return;

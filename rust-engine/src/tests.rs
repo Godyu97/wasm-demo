@@ -160,11 +160,13 @@ fn death_respawn_and_finish() {
 
 #[test]
 fn tracks_and_flight() {
-    for id in 0..3 {
+    let lengths = [2567.66, 3200., 3800., 3450., 3050., 4100., 3650.];
+    assert_eq!(lengths.len(), GATES.len());
+    for (id, length) in lengths.into_iter().enumerate() {
         let mut r = Race::new();
-        r.configure(id, 3);
+        r.configure(id as u8, 3);
         assert_eq!(r.track_count(), 1536);
-        assert!((r.track.length - [2567.66, 3200., 3800.][id as usize]).abs() < 0.1);
+        assert!((r.track.length - length).abs() < 0.1);
         assert_eq!(r.track.at(0.), r.track.at(r.track.length));
         let mut airborne = false;
         let mut landed = false;
@@ -197,6 +199,75 @@ fn tracks_and_flight() {
         r.bikes[1].hp = 10.;
         r.deploy(0);
         assert_eq!(r.knockdowns(), 1);
+    }
+}
+
+#[test]
+fn high_speed_taps_settle_but_holding_reaches_full_lock() {
+    let mut r = Race::new();
+    r.configure(2, 0);
+    r.contest(0, 1, true);
+    for _ in 0..330 {
+        r.advance(DT.into(), GAS | NITRO, 0);
+    }
+    assert!(r.bikes[0].speed > 75.);
+    for _ in 0..12 {
+        r.advance(DT.into(), GAS | RIGHT, 0);
+    }
+    let initial = r.bikes[0].x;
+    assert!(initial > 0.12);
+    for _ in 0..48 {
+        r.advance(DT.into(), GAS, 0);
+    }
+    assert!((r.bikes[0].x - initial).abs() < 0.52);
+    assert!(r.bikes[0].vx.abs() < 0.1);
+    for _ in 0..54 {
+        r.advance(DT.into(), GAS | LEFT, 0);
+    }
+    assert!(r.bikes[0].steer < -0.98);
+    r.advance(DT.into(), BRAKE | NITRO, 0);
+    assert!(!r.bikes[0].boosting);
+}
+
+#[test]
+fn corner_guidance_follows_the_race_and_rewards_each_apex_once() {
+    for id in 0..GATES.len() {
+        let mut r = Race::new();
+        r.configure(id as u8, 0);
+        r.contest(0, 2, false);
+        let turns = r.turn_count();
+        assert!(turns > 0);
+        for i in 0..2 * turns {
+            let s = r.track.bends[i % turns].s + (i / turns) as f32 * r.track.length;
+            let target = r.turn_speed() / 3.6;
+            assert!(r.turn_distance() > 0.);
+            r.bikes[0].s = s - 1.;
+            r.bikes[0].speed = target.abs() + 10.;
+            assert!(r.brake_now());
+            r.bikes[0].speed = target.abs();
+            assert!(!r.brake_now());
+            r.bikes[0].s = s;
+            r.bikes[0].x = target.signum() * 2.;
+            r.bikes[0].lean = -target.signum() * 0.45;
+            r.bikes[0].nitro = 0.;
+            r.bikes[0].events = 0;
+            r.skills();
+            assert_ne!(r.bikes[0].events & APEX, 0);
+            assert!(r.bikes[0].nitro >= 12.);
+            r.skills();
+            assert_eq!(r.clean_turns(), (i + 1) as u32);
+        }
+        assert_eq!(r.turn_speed(), 0.);
+        assert_eq!(r.turn_distance(), 0.);
+        r.reset();
+        assert_eq!(r.clean_turns(), 0);
+        let target = r.turn_speed() / 3.6;
+        r.bikes[0].s = r.turn_distance();
+        r.bikes[0].speed = target.abs();
+        r.bikes[0].x = -target.signum() * 2.;
+        r.bikes[0].lean = -target.signum() * 0.45;
+        r.skills();
+        assert_eq!(r.clean_turns(), 0);
     }
 }
 

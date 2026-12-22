@@ -117,6 +117,18 @@ impl Circuit {
         race.contest(level, laps as usize, solo);
     }
 
+    // Separate from the packed frame so the HUD can read it at its own rate.
+    pub fn guidance(&self) -> Vec<u8> {
+        let r = self.0.lock().unwrap();
+        pack(&[
+            r.turn_distance(),
+            r.turn_speed(),
+            r.brake_now() as u8 as f32,
+            r.clean_turns() as f32,
+            r.turn_count() as f32,
+        ])
+    }
+
     pub fn results(&self) -> Vec<u8> {
         let r = self.0.lock().unwrap();
         pack(&[

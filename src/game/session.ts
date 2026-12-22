@@ -2,7 +2,16 @@ import type { Camera } from "three";
 import { Pad } from "./gamepad";
 import { Synth } from "./audio";
 import { Control as C, Simulation, Field, HEADER } from "./simulation";
-import { cupLaps, readProfile, readTrace, standings, type EventType, type Sample } from "./progress";
+import {
+  routes,
+  records,
+  cupLaps,
+  readProfile,
+  readTrace,
+  standings,
+  type EventType,
+  type Sample,
+} from "./progress";
 
 export type Mode =
   "ready" | "cup" | "tracks" | "garage" | "settings" | "racing" | "paused" | "controls" | "finished";
@@ -25,8 +34,6 @@ const keys: Record<string, C> = {
   KeyQ: C.Switch,
 };
 
-export const circuits = ["Pacific Coast", "Neo-Kowloon", "Orbital Spire"];
-export const editions = ["Neon Dusk", "Megaway", "Circuit"];
 export const paint = ["#fcee0a", "#f23a38", "#00bccd", "#e3e5f7", "#ac51fe", "#485363", "#ff9c29"];
 export const neon = ["#00f0ff", "#ff2255", "#ffad25", "#ad75ff", "#acff50", "#fc42bf"];
 export const actions = [
@@ -64,8 +71,8 @@ export class Session {
     volume: [80, 40, 80],
     opacity: 80,
     bindings: [...defaults],
-    best: [0, 0, 0],
-    lap: [0, 0, 0],
+    best: records(),
+    lap: records(),
   };
   readonly pad = new Pad();
   readonly touch = matchMedia("(pointer:coarse)").matches;
@@ -81,6 +88,21 @@ export class Session {
   ghost: Sample[] = [];
   private traces = new Map<number, Sample[]>();
   private sampleInterval = 50;
+  private touchSteer: number | null = null;
+  private touchHeld = 0;
+  setTouch(held: number, axis: number | null) {
+    if (this.mode !== "racing") return;
+    this.pad.active = false;
+    const tapped = held & ~this.touchHeld;
+    if (tapped & C.Nitro && this.countdown > 0 && this.countdown <= 1) this.armed = true;
+    this.sim.pressed |= tapped;
+    this.touchHeld = held;
+    this.touchSteer = axis;
+  }
+  private clearTouch() {
+    this.touchSteer = null;
+    this.touchHeld = 0;
+  }
   private driving = new Map<string, C>();
   private recording: Sample[] = [];
   get track() {
@@ -139,6 +161,7 @@ export class Session {
       this.previous = this.mode === "racing" ? "racing" : this.showroom ? "ready" : "paused";
     this.capture = -1;
     this.notice = "";
+    this.clearTouch();
     this.sim.held = this.sim.pressed = 0;
     this.mode = mode;
     this.refresh();
@@ -173,6 +196,10 @@ export class Session {
   ) {
     try {
       const data = JSON.parse(load(storage) || "null");
+      if (data) {
+        data.best = records(data.best);
+        data.lap = records(data.lap);
+      }
       if (
         data &&
         Object.entries(this.config).every(([k, v]) =>
@@ -188,7 +215,7 @@ export class Session {
               data[k] >= 0 &&
               data[k] <=
                 ({
-                  track: 2,
+                  track: routes.length - 1,
                   body: this.unlocked ? 6 : 5,
                   lights: 5,
                   weapon: 3,
@@ -225,6 +252,7 @@ export class Session {
       if (!profile.rounds.length) profile.cupLevel = profile.level;
       this.round = profile.rounds.length;
     }
+    this.clearTouch();
     this.mode = "racing";
     const trial = event === "trial";
     this.sim.configure(
@@ -275,6 +303,7 @@ export class Session {
       return;
     }
     if (this.mode === "finished") return;
+    this.clearTouch();
     this.sim.held = this.sim.pressed = 0;
     this.previous = this.mode;
     this.mode = "paused";
@@ -448,7 +477,12 @@ export class Session {
       dt -= left;
       if (this.armed) this.sim.pressed |= C.Launch;
     }
-    this.sim.step(dt, this.profile.auto, this.pad.held);
+    const { pad, profile } = this;
+    const axis = this.touchSteer ?? pad.steer;
+    // Change the response at centre, always keep full lock available.
+    const steer = axis * (1 + (profile.sensitivity - 1) * 0.42 * (1 - Math.abs(axis)));
+    this.sim.axes(steer, pad.gas, pad.brake);
+    this.sim.step(dt, profile.auto, pad.held | this.touchHeld);
     if (this.sound) this.synth?.update(this.sim);
     if (this.sim.now[0] >= this.history.length * 0.2) this.history.push(this.sim.value(Field.Speed));
     if (this.sim.solo) this.record();

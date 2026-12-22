@@ -7,9 +7,12 @@ import java.util.Base64
 import java.util.Locale
 import kotlin.math.*
 
-internal val circuits = listOf("太平洋海岸", "新九龙", "轨道尖塔")
-internal val circuitTags = listOf("NEON DUSK", "MEGAWAY", "CIRCUIT")
-internal val circuitTraits = listOf("连续弯道 · 海岸落日", "城市发夹弯 · 霓虹隧道", "腾空飞跃 · 星轨尖塔")
+internal val circuits = listOf("太平洋海岸", "新九龙", "轨道尖塔", "富士山", "桂林漓江", "上海外滩", "布鲁克林大桥")
+internal val circuitTags = listOf("NEON DUSK", "MEGAWAY", "CIRCUIT", "FIRST LIGHT", "JADE MIST", "AFTER DARK", "GOLDEN HOUR")
+internal val circuitTraits = listOf(
+    "2.57 km · 海岸落日", "3.20 km · 霓虹隧道", "3.80 km · 腾空飞跃",
+    "3.45 km · 樱林折返爬坡", "3.05 km · 峰林连环 S 弯", "4.10 km · 滨江高速直道", "3.65 km · 飞越东河，桥头急弯",
+)
 internal val levels = listOf("街头", "职业", "极限")
 internal val setups = listOf("均衡", "抓地", "冲刺")
 internal val setupTips = listOf(
@@ -33,7 +36,10 @@ internal val items = listOf("空", "氮气", "油污", "脉冲", "修复")
 internal val paint = listOf(0xFCEE0A, 0xF23A38, 0x00BCCD, 0xE3E5F7, 0xAC51FE, 0x485363, 0xFF9C29)
 internal val neon = listOf(0x00F0FF, 0xFF2255, 0xFFAD25, 0xAD75FF, 0xACFF50, 0xFC42BF)
 internal val names = listOf("你", "Viper", "Blaze", "Nova", "Ghost", "Havoc", "Jinx", "Rook")
-internal val targets = listOf(listOf(39, 45, 56), listOf(48, 55, 67), listOf(56, 62, 72))
+internal val targets = listOf(
+    listOf(39, 45, 56), listOf(48, 55, 67), listOf(56, 62, 72),
+    listOf(51, 59, 73), listOf(46, 54, 66), listOf(60, 69, 83), listOf(54, 62, 76),
+)
 internal fun medalIndex(track: Int, time: Float) =
     if (time > 0f) targets[track].indexOfFirst { time <= it } else -1
 
@@ -67,6 +73,8 @@ internal data class Setup(
     val guide: Boolean = true,
     val quality: Int = 2,
     val opacity: Int = 85,
+    val mirror: Boolean = false,
+    val sensitivity: Int = 1,
 )
 
 internal data class RacePlan(val event: Event, val setup: Setup) {
@@ -193,7 +201,7 @@ internal class MotoStore(private val prefs: SharedPreferences) {
     val wins get() = int("wins", Int.MAX_VALUE)
     val unlocked get() = rank in 1..3
     fun setup() = Setup(
-        track = int("track", 2),
+        track = int("track", circuits.lastIndex),
         weapon = int("weapon", 3),
         body = int("body", if (unlocked) 6 else 5),
         lights = int("lights", 5),
@@ -203,6 +211,8 @@ internal class MotoStore(private val prefs: SharedPreferences) {
         auto = prefs.getBoolean("auto", true),
         guide = prefs.getBoolean("guide", true),
         quality = prefs.getInt("quality", 2).coerceIn(0, 3),
+        mirror = prefs.getBoolean("mirror", false),
+        sensitivity = prefs.getInt("sensitivity", 1).coerceIn(0, 2),
         opacity = prefs.getInt("opacity", 85).coerceIn(30, 100),
     )
 
@@ -218,6 +228,8 @@ internal class MotoStore(private val prefs: SharedPreferences) {
         putBoolean("guide", s.guide)
         putInt("quality", s.quality)
         putInt("opacity", s.opacity)
+        putBoolean("mirror", s.mirror)
+        putInt("sensitivity", s.sensitivity)
     }
 
     fun resetCup() = prefs.edit { remove("rounds") }

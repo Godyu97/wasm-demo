@@ -6,7 +6,9 @@ export class Race {
     [Symbol.dispose](): void;
     advance(seconds: number, held: number, pressed: number): number;
     axes(steer: number, throttle: number, brake: number): void;
+    brake_now(): boolean;
     chain(): number;
+    clean_turns(): number;
     configure(track_id: number, weapon_id: number): void;
     contest(level: number, laps: number, solo: boolean): void;
     current(): number;
@@ -29,6 +31,9 @@ export class Race {
     top_speed(): number;
     track_count(): number;
     track_ptr(): number;
+    turn_count(): number;
+    turn_distance(): number;
+    turn_speed(): number;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -38,7 +43,9 @@ export interface InitOutput {
     readonly __wbg_race_free: (a: number, b: number) => void;
     readonly race_advance: (a: number, b: number, c: number, d: number) => number;
     readonly race_axes: (a: number, b: number, c: number, d: number) => void;
+    readonly race_brake_now: (a: number) => number;
     readonly race_chain: (a: number) => number;
+    readonly race_clean_turns: (a: number) => number;
     readonly race_configure: (a: number, b: number, c: number) => void;
     readonly race_contest: (a: number, b: number, c: number, d: number) => void;
     readonly race_current: (a: number) => number;
@@ -61,6 +68,9 @@ export interface InitOutput {
     readonly race_top_speed: (a: number) => number;
     readonly race_track_count: (a: number) => number;
     readonly race_track_ptr: (a: number) => number;
+    readonly race_turn_count: (a: number) => number;
+    readonly race_turn_distance: (a: number) => number;
+    readonly race_turn_speed: (a: number) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_start: () => void;
 }

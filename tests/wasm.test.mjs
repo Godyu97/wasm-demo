@@ -82,7 +82,8 @@ test("A replay with steering and nitro can beat the seven rivals", () => {
 test("Configured races retain their layout, finish all circuits and reset telemetry", () => {
   const race = new Race();
   try {
-    for (const id of [0, 1, 2, 0]) {
+    const lengths = [2567.66, 3200, 3800, 3450, 3050, 4100, 3650];
+    for (const id of [...lengths.keys(), 0]) {
       race.configure(id, 3);
       assert.equal(race.state_size(), 432);
       assert.equal(race.track_count(), 1536);
@@ -91,7 +92,7 @@ test("Configured races retain their layout, finish all circuits and reset teleme
       const table = new Float32Array(memory.buffer, race.track_ptr(), 1536 * 7);
       assert.ok(table.every(Number.isFinite));
       let state = read();
-      assert.ok(Math.abs(state[2] - [2567.66, 3200, 3800][id]) < 0.1);
+      assert.ok(Math.abs(state[2] - lengths[id]) < 0.1);
       assert.equal(state[HEADER + 17], 3);
       for (let i = 0; i < 20000 && !state[4]; i++) {
         const x = state[HEADER + 10];
@@ -105,6 +106,56 @@ test("Configured races retain their layout, finish all circuits and reset teleme
       assert.equal(race.lap_time(0), 0);
       assert.equal(race.knockdowns(), 0);
       assert.equal(read()[HEADER + 17], 3);
+    }
+  } finally {
+    race.free();
+  }
+});
+
+test("All world routes have reachable gates and count clean corners during a full lap", () => {
+  const race = new Race();
+  try {
+    for (const id of [3, 4, 5, 6]) {
+      race.configure(id, 0);
+      race.contest(0, 1, true);
+      const count = race.track_count();
+      const track = new Float32Array(memory.buffer, race.track_ptr(), count * 7);
+      const frames = [0, 1].map(
+        (i) =>
+          new Float32Array(
+            memory.buffer,
+            race.state_ptr() + i * race.state_size() * 4,
+            race.state_size(),
+          ),
+      );
+      let state = frames[race.current()],
+        gate = 0,
+        clean = 0;
+      const firstTurn = race.turn_distance();
+      assert.ok(firstTurn > 0 && race.turn_speed() !== 0);
+      assert.equal(race.brake_now(), false);
+      assert.equal(race.gate_count(), 10);
+      for (let i = 0; i < 6000 && !state[4]; i++) {
+        const [speed, distance, x, vx] = state.subarray(HEADER + 8, HEADER + 12);
+        const curve = track[(Math.floor(((distance + 6) * count) / state[2]) % count) * 7 + 6];
+        if (gate < 10 && distance >= race.gate_distance(gate)) gate++;
+        const target =
+          gate < 10 && race.gate_distance(gate) - distance <= 115
+            ? race.gate_offset(gate)
+            : Math.max(-2, Math.min(2, curve * 175));
+        race.axes((target - x) * 0.52 - vx * 0.06 + curve * speed * speed * 0.013, 1, 0);
+        race.advance(1 / 60, 0, i ? 0 : 512);
+        state = frames[race.current()];
+        if (state[HEADER + 24] & 65536) clean++;
+      }
+      assert.ok(state[4] > 0);
+      assert.equal(race.gates(), 10);
+      assert.equal(race.turn_speed(), 0);
+      assert.ok(clean > 0 && clean <= race.turn_count());
+      assert.equal(race.clean_turns(), clean);
+      race.reset();
+      assert.equal(race.clean_turns(), 0);
+      assert.equal(race.turn_distance(), firstTurn);
     }
   } finally {
     race.free();

@@ -12,6 +12,7 @@ const swatch = {
   cliff: "#92684b",
   "cliff-normal": "#8080ff",
   sunset: "#98a1bd",
+  worlds: "#638aa6",
   moon: "#b0b4bb",
 };
 type Asset = keyof typeof swatch;
@@ -27,7 +28,9 @@ export class Artwork {
     const files: Asset[] = showroom
       ? ["harbour", "concrete", "concrete-normal"]
       : ["asphalt", "asphalt-normal", "leather-normal", "facades"];
-    if (!showroom && track === 0) files.push("sunset", "cliff", "cliff-normal");
+    if (!showroom && track === 0) files.push("sunset");
+    if (!showroom && (track === 0 || track === 4)) files.push("cliff", "cliff-normal");
+    if (!showroom && track >= 3) files.push("worlds");
     if (!showroom && track === 2) files.push("moon");
     return Promise.all(
       files.map((name) => {

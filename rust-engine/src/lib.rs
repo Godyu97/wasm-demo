@@ -96,8 +96,9 @@ impl Race {
         r
     }
     pub fn configure(&mut self, track_id: u8, weapon_id: u8) {
-        if self.track.id != track_id {
-            self.track = Track::new(track_id.min(2));
+        let id = track_id.min(GATES.len() as u8 - 1);
+        if self.track.id != id {
+            self.track = Track::new(id);
         }
         self.weapon = weapon_id as usize % MOVES.len();
         self.reset();
@@ -156,6 +157,31 @@ impl Race {
     }
     pub fn draft_passes(&self) -> u32 {
         self.challenge.passes
+    }
+    pub fn clean_turns(&self) -> u32 {
+        self.challenge.clean
+    }
+    pub fn turn_count(&self) -> usize {
+        self.track.bends.len()
+    }
+    // Positive = right, negative = left. Zero means no bends before the finish.
+    pub fn turn_speed(&self) -> f32 {
+        self.next_bend().map_or(0., |(bend, _)| {
+            bend.speed(self.tune) * bend.curve.signum() * 3.6
+        })
+    }
+    pub fn turn_distance(&self) -> f32 {
+        self.next_bend().map_or(0., |(_, gap)| gap)
+    }
+    pub fn brake_now(&self) -> bool {
+        let Some((bend, gap)) = self.next_bend() else {
+            return false;
+        };
+        let v = self.bikes[0].speed;
+        let target = bend.speed(self.tune);
+        // Reserve time for the player's reaction and brake-pressure ramp.
+        let decel = self.bikes[0].brake_force();
+        v > target + 1. && gap <= v * 0.42 + (v * v - target * target) / (2. * decel)
     }
 
     pub fn lap_time(&self, index: usize) -> f32 {

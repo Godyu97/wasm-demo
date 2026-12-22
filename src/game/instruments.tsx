@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Flag, Timer, Zap, HeartPulse, Flame, RotateCw } from "lucide-react";
+import { Flag, CornerUpRight, Timer, Zap, HeartPulse, Flame, RotateCw } from "lucide-react";
 import {
   Field as F,
   HEADER,
@@ -12,8 +12,8 @@ import {
   weapons,
 } from "./simulation";
 import { drivetrain } from "./audio";
-import { circuits, keyName, type Session } from "./session";
-import { reference } from "./progress";
+import { keyName, type Session } from "./session";
+import { reference, routes } from "./progress";
 import { weaponNames } from "./weapons";
 import type { Camera } from "three";
 import { Vector3 } from "three";
@@ -313,6 +313,22 @@ export function Instruments({
       if (flags & Signal.Draft) reward(t("Draft boost", "尾流加速"), 2);
       if (flags & Signal.Pass) reward(t("Slingshot  +20 N₂O", "尾流超车  +20 N₂O"), 4);
       if (flags & Signal.Gate) reward(t("Boost gate", "加速门") + "  ×" + sim.chain, 4);
+      if (flags & Signal.Apex) reward(t("Clean apex  +12 N₂O", "精准压弯  +12 N₂O"), 5);
+      const turn = sim.turnSpeed,
+        gapToTurn = sim.turnDistance;
+      elements.turn.hidden =
+        !session.profile.guide ||
+        time < 0.8 ||
+        !turn ||
+        !!s[HEADER + F.Crash] ||
+        gapToTurn > Math.max(75, v * 2.15);
+      if (!elements.turn.hidden) {
+        const brake = sim.brakeNow;
+        elements.turn.classList.toggle("brake", brake);
+        elements.turn.classList.toggle("leftTurn", turn < 0);
+        updateText(elements.advice, brake ? t("Brake", "刹车") : Math.ceil(gapToTurn / 5) * 5 + " m");
+        updateText(elements.target, String(Math.round(Math.abs(turn) / 5) * 5));
+      }
       if (flags & Signal.Strike) reward(t("Strike", "击中对手"), 3);
       if (s[1] < lastPos && !sim.solo)
         reward(s[1] === 1 ? t("Race leader", "领跑") : t("Overtake", "超车"), 1, 0.75);
@@ -451,7 +467,9 @@ export function Instruments({
       <div className="swap" data-id="swap" />
       <div className="startLights" data-id="startLights" data-phase="3">
         <span>
-          {session.event === "cup" ? "NEON CUP　/　0" + (session.round + 1) : circuits[session.track]}
+          {session.event === "cup"
+            ? "NEON CUP　/　0" + (session.round + 1)
+            : t(routes[session.track].en, routes[session.track].zh)}
         </span>
         <strong data-id="count">3</strong>
         <div className="lightRail">
@@ -461,6 +479,12 @@ export function Instruments({
         </div>
       </div>
       <b className="startTip" data-id="startTip" />
+      <div className="paceNote" data-id="turn" hidden>
+        <CornerUpRight />
+        <strong data-id="target" />
+        <small>km/h</small>
+        <b data-id="advice" />
+      </div>
       <div className="skillToast" data-id="reward" hidden />
       <div className="draft" data-id="draft" hidden>
         {t("Draft", "尾流")}

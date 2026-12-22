@@ -28,6 +28,9 @@ internal data class Hud(
     val failed: Boolean = false,
     val result: RaceResult? = null,
     val cue: String = "",
+    val corner: String = "",
+    val brake: Boolean = false,
+    val apexes: String = "",
     val countdownLamp: Int = 0, // 3,2,1 = red lights, -1 = GO green, 0 = hidden
     val hp: Float = 100f,
     val nitro: Float = 0f,
@@ -126,6 +129,7 @@ internal class GameRenderer(
     @Volatile var replayOrbit = false
     @Volatile var qualityTier = 2
     @Volatile var steer = 0f
+    @Volatile var touchAxis: Float? = null
     @Volatile var forward = 0f
     @Volatile var gravity = -9.81f
     @Volatile var paused = true
@@ -146,6 +150,7 @@ internal class GameRenderer(
         held.set(0)
         pressed.set(0)
         steer = 0f
+        touchAxis = null
         forward = 0f
     }
 
@@ -315,7 +320,9 @@ internal class GameRenderer(
             if (countdown == 0f) {
                 val gas = if (plan.setup.auto) 4 else 0
                 val launch = if (before > 0 && armed) 512 else 0
-                data = r.frame((dt - before).toDouble(), ((keys and 31) or gas).toUInt(), (edge or launch).toUInt(), steer).floats(data)
+                val axis = touchAxis ?: steer
+                val turn = axis * (1f + (plan.setup.sensitivity - 1) * .42f * (1f - abs(axis)))
+                data = r.frame((dt - before).toDouble(), ((keys and 127) or gas).toUInt(), (edge or launch).toUInt(), turn).floats(data)
                 if (plan.solo) recording?.record(data, track.sample(data[17], 1))
                 if (data[0] >= speedHistory.size * 0.2f) speedHistory.add(data[16] * 3.6f)
                 val events = data[32].toInt()
@@ -325,6 +332,7 @@ internal class GameRenderer(
                 tone = when {
                     events and 2 != 0 -> 145
                     events and (4 or 1) != 0 -> 165
+                    events and 65536 != 0 -> 880
                     events and 4096 != 0 -> 820
                     events and 16 != 0 -> 680
                     events and 8 != 0 -> 266
@@ -334,6 +342,7 @@ internal class GameRenderer(
                 }
                 val message = when {
                     events and 32768 != 0 -> "完美起步"
+                    events and 65536 != 0 -> "精准压弯  +12 氮气"
                     events and 4096 != 0 -> "加速门  +14"
                     events and 16384 != 0 -> "尾流超车"
                     events and 8192 != 0 -> "尾流加速"
@@ -477,12 +486,23 @@ internal class GameRenderer(
             else -> 0
         }
         val dots = FloatArray(if (plan.solo) 1 else 8) { s[17 + 32 * it] }
+        val note = if (plan.replay) null else race?.guidance()?.floats()
+        val braking = note != null && note[2] > 0f
+        val corner = if (note != null && plan.setup.guide && s[0] > .8f && s[30] == 0f &&
+            note[1] != 0f && note[0] <= max(75f, s[16] * 2.15f)) {
+            val direction = if (note[1] < 0f) "↰" else "↱"
+            val distance = if (braking) "刹车" else "${ceil(note[0] / 5f).toInt() * 5} m"
+            "$direction  ${(abs(note[1]) / 5f).roundToInt() * 5} km/h   $distance"
+        } else ""
         val won = ended && !plan.solo && result?.order?.firstOrNull() == 0
         return Hud(
             text = summary,
             boost = s[24] > 0f,
             result = result,
             cue = cue,
+            corner = corner,
+            brake = braking,
+            apexes = if (note != null) "精准压弯  ${note[3].toInt()} / ${(note[4] * s[3]).toInt()}" else "",
             countdownLamp = lamp,
             hp = s[21],
             nitro = s[23],

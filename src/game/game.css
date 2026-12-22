@@ -344,92 +344,6 @@
   font-size: 1.1em;
   left: calc(50% + 4em);
 }
-.touchControls { display: none; }
-@media (pointer: coarse) {
-  .touchControls {
-    display: block;
-    --pad: clamp(41px, 7.8vw, 64px);
-    --gap: 8px;
-    --base: max(16px, env(safe-area-inset-bottom));
-  }
-  .touchControls button {
-    position: absolute;
-    bottom: var(--base);
-    pointer-events: auto;
-    display: flex;
-    gap: 0.2em;
-    width: var(--pad);
-    height: var(--pad);
-    border-radius: 50%;
-    text-transform: uppercase;
-    font: 800 italic 15px var(--cond);
-    background: #0c0b18bd;
-    box-shadow: inset 0 0 0 1px #fff5;
-  }
-  .touchControls button svg {
-    width: 20px;
-    height: 20px;
-  }
-  .touchControls button:nth-child(1) {
-    left: var(--margin);
-  }
-  .touchControls button:nth-child(2) {
-    left: calc(var(--margin) + var(--pad) + var(--gap));
-  }
-  .touchControls button:nth-child(3) {
-    left: calc(var(--margin) + 2 * (var(--pad) + var(--gap)));
-  }
-  .touchControls button:nth-child(4) {
-    right: calc(var(--margin) + 3 * (var(--pad) + var(--gap)));
-  }
-  .touchControls button:nth-child(5) {
-    right: calc(var(--margin) + var(--pad) + var(--gap));
-  }
-  .touchControls button:nth-child(6) {
-    right: var(--margin);
-    background: var(--orange);
-  }
-  .touchControls button:nth-child(7) {
-    right: calc(var(--margin) + 2 * (var(--pad) + var(--gap)));
-    color: var(--ice);
-  }
-  .touchControls[data-auto="true"] button:nth-child(4) {
-    right: calc(var(--margin) + 2 * (var(--pad) + var(--gap)));
-  }
-  .touchControls[data-auto="true"] button:nth-child(7) {
-    right: var(--margin);
-    background: var(--ice);
-    color: #090913;
-  }
-  .rush .touchControls button:active {
-    background: white;
-    color: #090913;
-  }
-  .hud[data-mode="racing"] {
-    --under: calc(clamp(41px, 7.8vw, 64px) + 30px);
-  }
-  .start kbd,
-  .equipment kbd {
-    display: none;
-  }
-  .touchControls button,
-  .equipment button {
-    -webkit-touch-callout: none;
-  }
-}
-@media (pointer: coarse) and (max-width: 435px) {
-  .touchControls {
-    --pad: 10.9vw;
-    --gap: 1.8vw;
-  }
-  .touchControls button {
-    font-size: 13px;
-  }
-  .touchControls button svg {
-    width: 16px;
-    height: 16px;
-  }
-}
 .preflight {
   background: radial-gradient(ellipse at bottom, #123650, #06080e 65%);
 }
@@ -481,10 +395,13 @@
   background-color: var(--orange);
   border-color: var(--orange);
 }
-.rush .hud button:is(:hover, :focus-visible):not(:disabled, .touchControls button) {
-  color: #070a10;
-  background-color: var(--ice);
-  box-shadow: inset 0 0 0 2px var(--ice);
+@media (hover: hover) {
+  .rush .hud button:hover:not(:disabled, .touchControls button, .circuitChoice) {
+    color: #070a10;
+    background-color: var(--ice);
+    box-shadow: inset 0 0 0 2px var(--ice);
+  }
+  .rush .routeStrip .circuitChoice:hover:not([aria-pressed=true]) { outline: 2px solid var(--ice); }
 }
 .rush button:active:not(:disabled) { transform: scale(.97); }
 
@@ -687,12 +604,10 @@
 .binds { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; }
 .rush .binds button { padding: 6px 10px; justify-content: space-between; font-size: 14px; }
 .pit .specRow, .drivingTips p { display: flex; gap: 10px; }
-.pit .specRow, .rush .pit :is(.circuitChoice, .toggle), .roundRow { justify-content: flex-start; }
-.rush .pit .circuitChoice { padding: 14px; }
+.pit .specRow, .rush .pit .toggle, .roundRow { justify-content: flex-start; }
 .circuitChoice b { opacity: .68; }
 .pit :is(.specRow, .drivingTips, .roundRow) svg { color: var(--ice); width: 17px; height: 17px; }
-.pit :is(.circuitChoice, .specRow, .roundRow) span, .toggle b { margin-left: auto; }
-.circuitChoice span, .toggle b { font: 700 11px Barlow, sans-serif; letter-spacing: .11em; }
+.pit :is(.specRow, .roundRow) span, .toggle b { margin-left: auto; }
 .toggle[aria-checked=true] b { color: var(--ice); }
 .toggle:hover b { color: inherit; }
 .roundRow { padding: 14px 6px; border-bottom: 1px solid #ffffff1a; color: #9bb5ce; }
@@ -825,7 +740,6 @@
 @media (pointer: coarse) {
   .hud .alert { bottom: var(--under); }
   .rush .touchControls button { touch-action: none; }
-  .rush .touchControls button:nth-child(6) { color: #0e121b; }
   .rush .equipment kbd { display: none; }
 }
 @media (min-width: 801px) and (max-width: 1250px) {
@@ -872,7 +786,7 @@
   .rush .homePanel { top: 9vh; transform: none; left: 7vw; }
   .rush .wordmark { font-size: 15.6vw; }
   .rush .navStack {
-    position: fixed; bottom: 11.5dvh; width: 80vw; gap: .85vh;
+    position: fixed; bottom: max(11.5dvh, calc(3.1dvh + 56px)); width: 80vw; gap: .85vh;
   }
   .rush .navStack button { height: 6dvh; font-size: 19px; }
   .rush .navStack button.primaryAction { height: 7dvh; font-size: 21px; }
@@ -886,7 +800,6 @@
   .sidePanel .pit h2 { font-size: 2.15em; }
   .sidePanel .pit p { margin: 5px 0; font-size: 13px; }
   .sidePanel .pit button { margin-top: 5px; }
-  .sidePanel .pit .circuitChoice { padding: 10px; }
   .sidePanel .row button { padding-block: 5px; min-height: 34px; }
   .sidePanel .pit .primaryAction { position: sticky; bottom: 0; }
   .sidePanel .row { gap: 5px; }
@@ -963,4 +876,328 @@
   }
   .hud[data-mode="finished"] .twoCols { gap: 20px; }
   .hud[data-mode="finished"] .pit { border-color: var(--orange); }
+}
+
+/* Destination photography. Size each atlas tile like background-size: cover. */
+.landscape {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+}
+.landscape i {
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: max(101cqw, 180cqh);
+  aspect-ratio: 16/9;
+  background: url(/moto/worlds.webp) 0 0 / 200% 200%;
+}
+.landscape:is([data-route="0"], [data-route="1"], [data-route="2"]) i {
+  width: max(101cqw, 306cqh);
+  aspect-ratio: 3;
+  background-image: url(/moto/classics.webp);
+  background-size: 100% 300%;
+}
+.landscape[data-route="1"] i { background-position: center; }
+.landscape:is([data-route="2"], [data-route="5"]) i { background-position: bottom left; }
+.landscape[data-route="4"] i { background-position: top right; }
+.landscape[data-route="6"] i { background-position: bottom right; }
+
+.rush .homePhoto {
+  position: relative; overflow: hidden; display: grid; place-items: center;
+  width: 4.2em; height: 2.45em; border-radius: .45em;
+}
+.rush .homePhoto .routeMap {
+  position: relative; color: white; filter: drop-shadow(0 1px 4px #000);
+  background: #07102348; width: 100%; height: 100%; padding: .28em;
+}
+.rush .sector {
+  min-height: 48px;
+  background-color: #0a101dcc; border: 1px solid #d2e5ff2e;
+  backdrop-filter: blur(15px); border-radius: .72em; clip-path: none; gap: .65em;
+  margin-left: 0; padding: .28em .64em .28em .28em;
+}
+.rush .sector > svg { margin-left: .6em; }
+.rush .navStack button, .rush .navStack button.primaryAction {
+  clip-path: none; border-radius: .6em; border: 1px solid #d2e5ff25;
+  backdrop-filter: blur(14px); box-shadow: inset 0 1px #ffffff09, 0 6px 15px #0002;
+  width: 100%;
+}
+.rush .navStack button.primaryAction { background-image: linear-gradient(110deg,#fff78f6b,transparent); }
+.hud .tools button {
+  min-width: 44px; min-height: 44px; border-radius: 50%; clip-path: none;
+}
+.rush .pit { clip-path: none; border: 1px solid #c7e1ff3d; border-radius: 24px; }
+.rush .pit button, .rush .pit .targets > div {
+  border-radius: 11px; clip-path: none; border-left: 0;
+}
+.rush .pit button { min-height: 44px; }
+.rush .pit .close { width: 44px; border-radius: 50%; }
+.rush .pit button.toggle { background-color: transparent; border-bottom: 1px solid #ffffff1a; border-radius: 0; }
+.rush .pit .toggle b {
+  display: inline-flex; align-items: center; height: 26px; color: transparent;
+  font-size: 0; width: 45px; background: #536078; border-radius: 30px; padding: 3px;
+}
+.rush .pit .toggle b::before {
+  content: ""; display: block; width: 20px; height: 20px; border-radius: 50%;
+  background: white; transition: transform .17s;
+}
+.rush .pit .toggle[aria-checked=true] b { background: #02c7ca; }
+.rush .pit .toggle[aria-checked=true] b::before { transform: translateX(19px); }
+.rush .hud[data-mode=tracks] .shading { background: #01061280; }
+
+.destinations {
+  --edge: max(4.5vw, env(safe-area-inset-left), env(safe-area-inset-right));
+  position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column;
+  padding: max(3.8dvh, env(safe-area-inset-top)) var(--edge) max(5dvh, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent 28%, #040913 76%);
+  font-size: clamp(13px, 1.15vw, 18px);
+  isolation: isolate; touch-action: pan-y; overflow-y: auto;
+}
+.destinations .vista {
+  position: absolute; inset: 0 26% 24% 0; z-index: -1;
+  mask-image: linear-gradient(90deg, #000 58%, transparent 100%);
+}
+.destinations .vista::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(#03071377,transparent 29%, #040913 99%),
+    linear-gradient(90deg, #0308127a, transparent 66%);
+}
+.destinations header {
+  background: none; border: 0;
+  display: flex; align-items: center; gap: 15px; font-size: 1.12em;
+  text-shadow: 0 2px 6px #0009;
+}
+.rush .destinations .close {
+  height: 48px; width: 48px; background: #080e1c99; backdrop-filter: blur(12px);
+  border: 1px solid #ffffff47; border-radius: 50%;
+}
+.destinations header span {
+  margin-left: auto; letter-spacing: .1em; font: italic 800 1.2em var(--cond);
+}
+.destinations header .routeMap { display: none; }
+.location {
+  margin-top: auto; padding-block: 5vh; text-shadow: 0 2px 14px #0307109c;
+}
+.location small {
+  font: 700 .95em Barlow,sans-serif; letter-spacing: .22em; text-transform: uppercase;
+}
+.location h2 {
+  border: none; padding: 0;
+  margin: .11em 0 .22em; font: italic 900 clamp(42px, min(7.4vw,12.5vh),150px)/1 var(--cond);
+  text-transform: uppercase; letter-spacing: -.015em;
+}
+.location:lang(zh) h2 {
+  font: 900 clamp(34px, min(5.5vw, 9vh), 110px)/1.19 system-ui,sans-serif;
+  letter-spacing: .02em; margin-block: .19em .26em;
+}
+.location > div { display: flex; align-items: center; gap: .5em; }
+.location svg { width: 1.1em; height: 1.1em; }
+.location svg+svg, .location svg:nth-of-type(2) { margin-left: .8em; }
+.location div span { margin-left: .6em; padding-left: 1.1em; border-left: 1px solid #fff6; }
+.routeStrip {
+  position: relative; display: grid; grid-template-columns: repeat(7,minmax(110px,1fr));
+  flex: none; overflow-x: auto; gap: clamp(8px, 1.06vw, 24px); padding: 5px;
+  margin-inline: -5px; scrollbar-width: none; scroll-snap-type: x proximity;
+  touch-action: pan-x; overscroll-behavior-x: contain;
+}
+.rush .routeStrip .circuitChoice {
+  position: relative; border: 1px solid #eefaff40; border-radius: 14px;
+  height: clamp(80px, 14vh, 190px); isolation: isolate; overflow: hidden;
+  scroll-snap-align: center; touch-action: pan-x; color: #fff;
+  text-shadow: 0 1px 4px #000; text-align: left; display: block;
+}
+.circuitChoice .landscape { z-index: -1; }
+.circuitChoice .landscape::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(#060a1866,transparent 32%,#020819f2);
+}
+.circuitChoice b, .circuitChoice strong, .circuitChoice svg { position: absolute; }
+.circuitChoice b { left: .75em; top: .55em; font: italic 800 1em var(--cond); }
+.circuitChoice strong { bottom: .82em; left: .75em; right: .3em; line-height: 1.1; }
+.rush .circuitChoice svg {
+  right: 8px; top: 8px; padding: 3px; color: #030815; stroke-width: 3;
+  background: var(--orange); border-radius: 50%;
+}
+.rush .circuitChoice[aria-pressed=true] { outline: 3px solid var(--orange); outline-offset: 1px; }
+.rush .routeStrip .circuitChoice:focus-visible { box-shadow: inset 0 0 0 2px var(--ice); }
+.destinations footer {
+  display: flex; margin-top: 3.5dvh; gap: 3.8vw; align-items: end;
+}
+.eventOption, .localTime { flex: 1; }
+.trialSetup { flex: 2; }
+.trialSetup .targets { margin-bottom: 0; }
+.destinations footer p { color: #a0b2c6; margin: 0 0 .8em; }
+.destinations .row { padding: 3px; border-radius: 15px; background: #ffffff12; gap: 0; }
+.rush .eventOption button { font-size: 1em; min-height: 44px; border-radius: 12px; }
+.rush .eventOption button[aria-pressed=true] { background-color: #e6eff9; color: #060d19; }
+.localTime { align-self: center; }
+.localTime p { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.localTime span { color: white; font-variant-numeric: tabular-nums; }
+.destinations footer .localTime p:last-child { margin: 0; }
+.rush .destinations .primaryAction {
+  flex: 1; border-radius: 16px; height: clamp(56px, 7.5vh, 80px);
+  font: italic 800 1.6em var(--cond); text-transform: uppercase;
+}
+.rush .destinations:lang(zh) .primaryAction { font: 800 1.26em system-ui,sans-serif; }
+@media (max-width: 1020px) {
+  .destinations { --edge: max(3vw, env(safe-area-inset-left), env(safe-area-inset-right)); }
+  .destinations footer { gap: 2vw; }
+  .routeStrip { grid-template-columns: repeat(7, minmax(94px, 1fr)); }
+  .localTime { flex: .95; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .destinations { padding-inline: 5vw; }
+  .destinations .vista { right: 0; bottom: 38%; mask-image: none; }
+  .routeStrip { grid-template-columns: repeat(7, minmax(112px, 30vw)); margin-right: -5vw; padding-right: 5vw; }
+  .destinations footer { flex-wrap: wrap; gap: 20px 12px; }
+  .localTime { flex: 1 0 100%; display: flex; gap: 16px; }
+  .destinations .localTime p { flex: 1; margin: 0; }
+  .rush .destinations .primaryAction { flex-basis: 100%; }
+  .destinations header span { font-size: 14px; margin-left: 0; }
+  .destinations header .routeMap {
+    display: block; margin-left: auto; width: 56px; height: 48px; filter: drop-shadow(0 2px 4px #0006);
+  }
+  .location { padding-bottom: 3.4dvh; }
+}
+@media (max-height: 540px) {
+  .destinations { padding-block: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-bottom)); }
+  .location { padding-block: 2.5vh 4vh; }
+  .location h2 { font-size: 9.5vh; }
+  .location:lang(zh) h2 { font-size: 8vh; }
+  .rush .routeStrip .circuitChoice { height: 18dvh; min-height: 60px; border-radius: 10px; font-size: 12px; }
+  .destinations footer { margin-top: 2.3dvh; }
+  .destinations footer p { margin-bottom: 5px; }
+  .rush .destinations .primaryAction { height: 50px; font-size: 1.3em; }
+  .trialSetup .targets { margin-top: 2px; }
+  .hud:lang(zh) .sector { font-size: 14px; }
+}
+@media (max-width: 735px) and (orientation: landscape) {
+  .destinations .localTime { display: block; position: absolute; right: var(--edge); top: 22%; }
+  .localTime p { padding: 5px; background: #0307139e; border-radius: 5px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vista, .location { animation: tune-in .35s ease-out; }
+  .circuitChoice i { transition: transform .3s; }
+  .circuitChoice:hover i { transform: translate(-50%, -50%) scale(1.07); }
+  .routeStrip { scroll-behavior: smooth; }
+}
+
+.paceNote {
+  position: absolute; left: calc(var(--margin) + 15em); top: var(--top);
+  display: flex; align-items: center; gap: .36em;
+  font-size: clamp(12px, 1.03vw, 18px); color: white;
+  padding: .55em .75em; border-radius: 14px;
+  background: #060e1dec; border: 1px solid #d4ecff38;
+}
+.paceNote strong { font: 800 italic 1.7em var(--cond); }
+.paceNote b { margin-left: .5em; color: var(--ice); }
+.paceNote svg { color: var(--ice); width: 1.65em; height: 1.65em; stroke-width: 2.8; }
+.leftTurn svg { transform: scaleX(-1); }
+.paceNote.brake { background: #b31235f5; }
+.paceNote.brake :is(svg,b) { color: white; }
+@media (max-width: 1000px) {
+  .paceNote { top: calc(var(--top) + 12em); left: var(--margin); font-size: 12px; }
+}
+.touchControls { display: none; }
+@media (pointer: coarse) {
+  .rush {
+    --margin: max(14px, 2.4vw, env(safe-area-inset-left), env(safe-area-inset-right));
+    --top: max(12px, env(safe-area-inset-top));
+  }
+  .hud[data-mode=racing] {
+    --key: clamp(56px, min(17vw, 17dvh), 83px);
+    --floor: max(18px, env(safe-area-inset-bottom));
+    --under: calc(var(--floor) + var(--key) + 66px);
+  }
+  .touchControls {
+    --steer: 0;
+    position: absolute; display: flex; bottom: var(--floor);
+    justify-content: space-between; align-items: end; gap: 8px;
+    left: var(--margin); right: var(--margin);
+  }
+  .touchControls[data-mirror=true] { flex-direction: row-reverse; }
+  .rush .touchControls button, .steering {
+    background: linear-gradient(150deg, #1b2b43e6, #050e1aea);
+    border: 1px solid #d5e8ff80; color: white;
+    box-shadow: inset 0 1px #ffffff36, 0 4px 14px #02091761;
+    pointer-events: auto; touch-action: none;
+    -webkit-touch-callout: none;
+  }
+  .rush .touchControls button {
+    border-radius: 50%; width: var(--key); height: var(--key);
+    font: 800 12px Barlow, sans-serif; gap: 3px;
+    transition: color .08s, box-shadow .08s;
+  }
+  .steering {
+    position: relative; display: flex; width: min(43vw, 2.7 * var(--key));
+    height: var(--key); border-radius: 100px;
+  }
+  .rush .steering button {
+    height: 100%; flex: 1; background: none; border: 0; box-shadow: none; border-radius: inherit;
+  }
+  .rush .steering button svg { width: 28px; height: 28px; stroke-width: 2.8; }
+  .steering i {
+    position: absolute; left: calc(50% + var(--steer) * 40%); bottom: 10%;
+    transform: translateX(-50%); height: 4px; width: 15%; border-radius: 10px;
+    background: var(--ice); box-shadow: 0 0 9px #00fffcb5; pointer-events: none;
+  }
+  .pedals { display: flex; flex-direction: row; gap: 8px; }
+  .touchControls[data-mirror=true] .pedals { flex-direction: row-reverse; }
+  .rush .pedals button { flex-direction: column; }
+  .rush .pedals .brakePedal { background: #400e23ea; color: #ffbec8; border: 2px solid #ff5674; }
+  .rush .pedals .gasPedal { background: var(--orange); color: #0a1020; }
+  .rush .pedals .boostPedal { background: var(--ice); color: #050c18; }
+  .rush .boostPedal svg { width: 29px; height: 29px; }
+  .rush .touchControls .punch, .rush .touchControls[data-auto=false] .boostPedal {
+    position: absolute; bottom: calc(var(--key) + 9px);
+    height: 48px; width: var(--key); border-radius: 50px;
+  }
+  .leftPunch { left: 0; }
+  .rightPunch { right: 0; }
+  .touchControls[data-auto=false] .boostPedal { right: calc(var(--key) + 8px); }
+  .touchControls[data-auto=false][data-mirror=true] .boostPedal { left: calc(var(--key) + 8px); }
+  .rush .touchControls button[aria-pressed=true] {
+    color: #060b19; background: white; box-shadow: 0 0 16px #68efffbf;
+  }
+  .hud .equipment { transform: none; gap: 8px; }
+  .rush .equipment button { min-height: 48px; border-radius: 14px; -webkit-touch-callout: none; }
+  .equipment button svg { transform: none; }
+  .hud[data-mode=racing] .equipment {
+    top: auto; left: calc(var(--margin) + var(--key) + 8px); right: auto;
+    bottom: calc(var(--floor) + var(--key) + 9px); width: calc(2 * var(--key) + 8px);
+    margin: 0;
+  }
+  .hud[data-mode=racing][data-mirror=true] .equipment {
+    left: auto; right: calc(var(--margin) + var(--key) + 8px);
+  }
+  .hud .equipment button {
+    gap: 2px; flex-direction: column; justify-content: center; padding: 0 2px; font-size: 12px;
+  }
+  .hud .equipment b { font-size: 11px; }
+  .hud .cooldown { top: auto; bottom: calc(var(--under) + 4px); left: calc(var(--margin) + 2.5 * var(--key)); right: auto; }
+  .hud[data-mirror=true] .cooldown { left: auto; right: calc(var(--margin) + 2 * var(--key)); }
+  .hud .paceNote { left: 50%; transform: translateX(-50%); top: var(--top); }
+  .hud .startTip, .hud .draft { bottom: calc(var(--floor) + 10px); left: 50%; }
+}
+@media (pointer: coarse) and (max-width: 620px) {
+  .hud[data-mode=racing] .equipment { top: calc(var(--top) + 52px); bottom: auto; left: auto; right: var(--margin); }
+  .hud[data-mode=racing][data-mirror=true] .equipment { right: var(--margin); }
+  .hud .cooldown, .hud[data-mirror=true] .cooldown { left: auto; right: var(--margin); top: calc(var(--top) + 105px); }
+  .hud .paceNote { top: calc(var(--top) + 131px); }
+  .hud .skillToast { top: 28%; }
+  .hud .startTip, .hud .draft { bottom: calc(var(--under) + 13em); }
+  .hud .alert { bottom: calc(var(--under) + 7.5em); }
+  .touchControls[data-auto=false][data-mirror=false] .boostPedal { right: 0; }
+  .touchControls[data-auto=false][data-mirror=false] .rightPunch { right: calc(var(--key) + 8px); }
+  .touchControls[data-auto=false][data-mirror=true] .boostPedal { left: 0; right: auto; }
+  .touchControls[data-auto=false][data-mirror=true] .leftPunch { left: calc(var(--key) + 8px); }
+}
+@media (pointer: coarse) and (max-height: 420px) {
+  .hud .dash, .hud .vitals { width: 8.7em; }
+  .hud .minimap { height: 6.2em; }
+  .hud .gateCount { bottom: calc(var(--under) + 5.6em); }
+  .hud .skillToast { top: 18%; }
 }

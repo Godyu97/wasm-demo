@@ -181,8 +181,8 @@ export class Synth {
     this.engine.gain.setTargetAtTime(0.067 + rpm * 0.057 + boost * 0.034, t, 0.056);
     this.wind.gain.setTargetAtTime((v / 80) ** 2 * 0.27 + boost * 0.42, t, 0.1);
     this.skid.gain.setTargetAtTime(sim.value(F.Slip) * 0.67, t, 0.046);
-    if (flags & (Signal.Gate | Signal.Pass | Signal.Draft)) {
-      const root = flags & Signal.Gate ? 660 + Math.min(sim.chain, 6) * 55 : 494;
+    if (flags & (Signal.Gate | Signal.Pass | Signal.Draft | Signal.Apex)) {
+      const root = flags & Signal.Gate ? 660 + Math.min(sim.chain, 6) * 55 : flags & Signal.Apex ? 880 : 494;
       this.tone(root, 0.35);
       this.tone(root * 1.5, 0.55, 0.07);
       if (flags & Signal.Pass) this.tone(root * 2, 0.5, 0.14);

@@ -446,11 +446,12 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
         time: Float,
     ) {
         if (showTracks && road != null) ensureHoloMap(trackId, road)
-        val portrait = aspect < 0.82f
-        val targetZ = (if (portrait) 4.15f / aspect.coerceAtLeast(0.45f) else max(3.67f, 6.23f / aspect)) * if (detail) 1.16f else 1f
+        val portrait = aspect <= 1f
+        val targetZ = (if (portrait) max(5f, 4.15f / aspect) else max(4.2f, 8.2f / aspect)) * if (detail) 1.12f else 1f
         val targetY = if (showTracks) 3.4f else if (detail) 1.48f else 1.08f
-        val targetOffX = if (portrait) 0f else if (detail || showTracks) 0.41f else 0.34f
-        val targetOffY = if (portrait) (if (detail || showTracks) 0.46f else 0.50f) else -0.02f
+        // The Compose control panel occupies the right 44% in landscape.
+        val targetOffX = if (portrait) 0f else -0.44f
+        val targetOffY = if (portrait) (if (detail || showTracks) 0.46f else 0.34f) else -0.15f
         val k = if (dt <= 0f) 1f else 1f - exp(-dt * 7f)
         smoothCamY += (targetY - smoothCamY) * k
         smoothCamZ += (targetZ - smoothCamZ) * k
@@ -514,7 +515,7 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
     }
 }
 
-// Complete track renderer for Pacific Coast (0), Neo-Kowloon (1), and Orbital Spire (2).
+// Shared road renderer for the original cup and world routes.
 internal class TrackScene(
     val trackId: Int,
     val road: Road,
@@ -549,6 +550,7 @@ internal class TrackScene(
     private val roadMaskTex: Int
     private val skyTex: Int
     private val cliffTex: Int
+    private val blossomTex: Int
     private val cliffNormTex: Int
     private val facadeTex: Int
     private val sponsorTex: Int
@@ -590,10 +592,12 @@ internal class TrackScene(
         roadMaskTex = uploadTexture(roadMaskBitmap(), repeatX = false, repeatY = true)
         skyTex = when (trackId) {
             0 -> uploadTexture(loadAssetBitmap(assets, "sunset") ?: createSolidBitmap(0xFF662A44.toInt()), repeatX = true, repeatY = false, mipmap = false)
+            in 3..6 -> uploadTexture(loadAssetBitmap(assets, "worlds") ?: createSolidBitmap(0xFF608095.toInt()), mipmap = false)
             2 -> uploadTexture(loadAssetBitmap(assets, "moon") ?: createSolidBitmap(0xFF8899BB.toInt()), repeatX = true, repeatY = false, mipmap = true)
             else -> whiteTex
         }
-        cliffTex = if (trackId == 0) uploadTexture(loadAssetBitmap(assets, "cliff") ?: createSolidBitmap(0xFF556088.toInt()), repeatX = true, repeatY = true) else whiteTex
+        blossomTex = if (trackId == 3) uploadTexture(blossomBitmap()) else whiteTex
+        cliffTex = if (trackId == 0 || trackId == 4) uploadTexture(loadAssetBitmap(assets, "cliff") ?: createSolidBitmap(0xFF556088.toInt()), repeatX = true, repeatY = true) else whiteTex
         cliffNormTex = if (trackId == 0) uploadTexture(loadAssetBitmap(assets, "cliff-normal") ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true) else whiteTex
         facadeTex = if (trackId != 0) uploadTexture(loadAssetBitmap(assets, "facades") ?: createSolidBitmap(0xFF202A45.toInt()), repeatX = false, repeatY = true) else whiteTex
         sponsorTex = uploadTexture(sponsorBitmap(trackId), mipmap = true)
@@ -663,8 +667,10 @@ internal class TrackScene(
                     strip(vergeVd, 8.05f, 0.008f, 8.5f, 0.064f, if (j % 2 == 0) redCol else concreteCol)
                     strip(vergeVd, 8.42f, 0f, 8.42f, 0.24f, greyCol)
                     strip(vergeVd, 8.42f, 0.24f, 8.85f, 0.24f, concreteCol)
-                    strip(vergeVd, 8.85f, 0.24f, 8.85f, -42f, darkCol)
-                    if (side < 0) {
+                    strip(vergeVd, 8.85f, 0.24f, 8.85f, if (trackId >= 3) -1.8f else -42f, darkCol)
+                    if (trackId >= 3) {
+                        strip(vergeVd, 8.85f, -1.8f, 0f, -1.8f, darkCol)
+                    } else if (side < 0) {
                         strip(vergeVd, 8.8f, -0.05f, 12.8f, -0.45f, darkCol)
                         strip(vergeVd, 12.8f, -0.45f, 15.2f, -5.8f, greyCol)
                         strip(vergeVd, 15.2f, -5.8f, 19.2f, -38f, darkCol)
@@ -916,6 +922,163 @@ internal class TrackScene(
         return pb.build()
     }
 
+    private fun worldLandmarks(rng: SeededRng) {
+        fun matrix(s: Float, x: Float, y: Float = 0f) = FloatArray(16).also {
+            road.fillMatrix(it, s, x, y, pitchScale = 0f)
+        }
+        fun batch(mesh: PartsBuilder, entries: ArrayList<Pair<Float, FloatArray>>, kind: Int = 0) {
+            sceneryBatches.add(SceneryBatch(mesh.build(), kind, entries, InstanceList(entries.size)))
+        }
+        val sides = floatArrayOf(-1f, 1f)
+        val piers = PartsBuilder().box(0f, -75f, 0f, 5f, 148f, 3.6f, 0x534E61)
+            .box(0f, -2.3f, 0f, 15f, 2f, 4.5f, 0x373647)
+        batch(piers, (22 until road.length.toInt() step 46).mapTo(ArrayList()) { it.toFloat() to matrix(it.toFloat(), 0f) })
+        val anchors = ArrayList<Pair<Float, FloatArray>>()
+        val scenery = ArrayList<Pair<Float, FloatArray>>()
+        when (trackId) {
+            3 -> {
+                val gate = PartsBuilder().box(0f, 10.6f, 0f, 18f, .8f, 1.5f, 0xEF391A)
+                    .box(0f, 11.2f, 0f, 18f, .4f, 1.9f, 0x1F1A25)
+                    .box(0f, 8f, 0f, 22f, .6f, .8f, 0xF33819)
+                    .box(0f, 9.4f, 0f, 1.5f, 2.2f, .8f, 0xFFAA36)
+                for (d in sides) {
+                    gate.rod(9.6f*d, -4f, 0f, 9f*d, 11f, 0f, .7f, 0xEF3418, .5f)
+                    gate.box(d*11f, 11f, 0f, 5f, .8f, 1.5f, 0xEF391A, rz = d*.15f)
+                    gate.box(d*11f, 11.6f, 0f, 5f, .4f, 1.9f, 0x211925, rz = d*.15f)
+                }
+                for (start in listOf(60, 565, 1020, 2130, 3160)) for (j in 0..2) {
+                    val s = start + 23f*j
+                    anchors.add(s to matrix(s, 0f))
+                }
+                batch(gate, anchors)
+                val petals = PartsBuilder()
+                val cherry = PartsBuilder()
+                    .oval(0f, -8f, 0f, 6f, 8f, 10f, 0x534653)
+                    .rod(0f, -2f, 0f, 0f, 4f, 0f, .54f, 0x4D253A, .24f)
+                for (j in 0..7) {
+                    val x = 2.5f * sin(j*2.4f)
+                    val z = 2.5f * cos(j*2.4f)
+                    val y = 5f + rng.next() * 2f
+                    cherry.rod(0f, 2.6f, 0f, x, y, z, .18f, 0x432537, .1f, 5)
+                    for (k in 0..2) {
+                        val angle = j * 2.4f + k * 1.047f
+                        val u = 2.7f * cos(angle)
+                        val v = 2.7f * sin(angle)
+                        val h = y + k * .48f
+                        petals.v.quadFlat(
+                            x-u, h-2f, z-v, 0f, 1f, x+u, h-2f, z+v, 1f, 1f,
+                            x+u, h+2f, z+v, 1f, 0f, x-u, h+2f, z-v, 0f, 0f,
+                            when (k) { 0 -> 0xC67891; 1 -> 0xFFD4DA; else -> 0xFFFFFF }
+                        )
+                    }
+                }
+                for (m in 12 until road.length.toInt() step 12) {
+                    val side = if (rng.next() > .5f) 1f else -1f
+                    if (sin(m*.009f) * side < -.63f) continue
+                    val mat = matrix(m.toFloat(), 13.5f * side)
+                    val scale = .76f + rng.next() * .55f
+                    Matrix.scaleM(mat, 0, scale, scale, scale)
+                    scenery.add(m.toFloat() to mat)
+                }
+                batch(cherry, scenery)
+                batch(petals, scenery, 5)
+            }
+            4 -> {
+                val post = PartsBuilder().rod(0f, -2f, 0f, 0f, 5.6f, 0f, .12f, 0x29192C)
+                    .box(0f, 5.3f, 0f, 2f, .15f, .15f, 0x432338)
+                for (d in sides) {
+                    post.rod(.68f*d, 3.4f, 0f, .68f*d, 5.3f, 0f, .06f, 0xFFAA32)
+                    post.oval(.68f*d, 4.5f, 0f, .39f, .54f, .39f, 0xFF3A14)
+                }
+                for (m in 19 until road.length.toInt() step 29) for (d in sides)
+                    anchors.add(m.toFloat() to matrix(m.toFloat(), d*9.5f))
+                batch(post, anchors, 1)
+                val peak = PartsBuilder().rod(0f, -6f, 0f, 2f, 16f, 0f, 33f, 0x2E6548, 16f)
+                    .rod(2f, 16f, 0f, 4f, 52f, 0f, 16f, 0x99AB87, 10.5f)
+                    .dodeca(4f, 51f, 0f, 11f, 11f, 11f, 0x367550)
+                for (k in 0..10) {
+                    val x = 13f * sin(k * 2.4f)
+                    val z = 13f * cos(k * 2.4f)
+                    peak.rod(x, 5f, z, x*.7f+4f, 36f+rng.next()*18f, z*.7f, 5f, if (k%3 == 0) 0x406F4E else 0x75866E, 1.5f, 6)
+                }
+                for (m in 158 until road.length.toInt() step 53) {
+                    val s = m.toFloat()
+                    val x = (70f + rng.next()*48f) * if (rng.next() < .5f) 1f else -1f
+                    if (x*road.sample(s, 6) > .33f) continue
+                    val mat = matrix(s, x, -road.sample(s, 1))
+                    if ((0 until road.count step 6).any { hypot(road.table[it*7]-mat[12], road.table[it*7+2]-mat[14]) < 50f }) continue
+                    Matrix.scaleM(mat, 0, 1.12f, .65f+rng.next()*.65f, 1f)
+                    scenery.add(s to mat)
+                }
+                batch(peak, scenery, 6)
+            }
+            else -> {
+                val bund = trackId == 5
+                val pylons = PartsBuilder()
+                val lights = PartsBuilder()
+                if (bund) {
+                    val cables = PartsBuilder()
+                    for (d in sides) {
+                        pylons.rod(d*14f, -34f, 0f, d*6f, 34f, 0f, 1.5f, 0x535573, .92f, 6)
+                        lights.rod(d*14f, -34f, 1.5f, d*6f, 34f, 1f, .18f, 0xFF3077)
+                    }
+                    pylons.box(0f, 33f, 0f, 14f, 2.3f, 2.8f, 0x353755)
+                    for (s in listOf(108f, 262f, 3070f, 3240f, 3410f)) {
+                        anchors.add(s to matrix(s, 0f))
+                        for (d in sides) for (i in 0..7) for (z in sides) {
+                            val h = 14f + i*2.6f
+                            val a = road.point(s, d*(10f-h*.118f), h)
+                            val b = road.point(s + z*(12f+i*7f), d*11f, 1f)
+                            cables.rod(a[0], a[1], a[2], b[0], b[1], b[2],
+                                .085f, if (i%2 == 0) 0x32C6FF else 0xFF3887, segs = 5)
+                        }
+                    }
+                    batch(cables, arrayListOf(-1f to FloatArray(16).apply { Matrix.setIdentityM(this, 0) }), 1)
+                } else {
+                    for (d in sides) {
+                        pylons.box(d*11f, 0f, 0f, 3.8f, 58f, 6f, 0x987453)
+                        lights.box(d*9f, 8f, 2.7f, .16f, 14f, .21f, 0xFFAC32)
+                        for (i in 0..9) {
+                            val a = (i+.5f)*.104f
+                            pylons.box(d*(12f*cos(a)-2f), 13f+12f*sin(a), 0f, 2f, 1.3f, 6.4f, 0xE6A467, rz=d*a)
+                        }
+                    }
+                    pylons.box(0f, 24f, 0f, 25f, 4f, 6f, 0x956948)
+                    pylons.box(0f, 26.5f, 0f, 27f, .84f, 6.6f, 0xE4AB72)
+                    for (s in listOf(80f,440f)) anchors.add(s to matrix(s, 0f))
+                    val cables = PartsBuilder()
+                    for (d in sides) for (m in -80 until 600 step 8) {
+                        fun joint(s: Int): FloatArray {
+                            val h = when {
+                                s < 80 -> 27f+(s-80)*.14f
+                                s > 440 -> 27f-(s-440)*.14f
+                                else -> 4f+23f*((s-260)/180f).pow(2)
+                            }
+                            return road.point(s.toFloat(), 9.8f*d, h)
+                        }
+                        val a = joint(m)
+                        val b = joint(m + 8)
+                        cables.rod(a[0], a[1], a[2], b[0], b[1], b[2], .26f, 0x462B2B, segs=6)
+                        cables.rod(a[0], a[1], a[2], a[0], road.sample(m.toFloat(),1), a[2], .08f, 0x382436, segs=5)
+                    }
+                    batch(cables, arrayListOf(-1f to FloatArray(16).apply { Matrix.setIdentityM(this, 0) }))
+                }
+                batch(pylons, anchors)
+                batch(lights, anchors, 1)
+                for (m in 0 until road.length.toInt() step 20) for (d in sides) {
+                    if (!bund && (m < 620 || m > road.length - 115f)) continue
+                    if (bund && d < 0f && m !in 1100..2900) continue
+                    val h = 30f + rng.next().pow(2)*100f
+                    val mat = matrix(m.toFloat(), d*(25f+rng.next()*26f), h*.5f-22f)
+                    val width = 12f+rng.next()*7f
+                    Matrix.scaleM(mat, 0, width, h, width)
+                    scenery.add(m.toFloat() to mat)
+                }
+                sceneryBatches.add(SceneryBatch(StaticMesh(UNIT_BOX.toBuffer(), UNIT_BOX.vertexCount), 2, scenery, InstanceList(100)))
+            }
+        }
+    }
+
     private fun buildSceneryBatches(rng: SeededRng, edge: Float) {
         val m = FloatArray(16)
         // 1. Curved streetlamps + glowing amber bulbs
@@ -1032,6 +1195,7 @@ internal class TrackScene(
                 sceneryBatches.add(SceneryBatch(arch, 0, tunnelEntries, InstanceList(64)))
                 sceneryBatches.add(SceneryBatch(bar, 1, barEntries, InstanceList(64)))
             }
+            in 3..6 -> worldLandmarks(rng)
             else -> {
                 // Orbital Spire: tapered octagonal spires with LED collars + giant flight rings
                 val spireBody = PartsBuilder(256).rod(0f, -0.5f, 0f, 0f, 0.5f, 0f, 0.58f, 0xFFFFFF, 0.3f, 8).build()
@@ -1134,14 +1298,14 @@ internal class TrackScene(
         glUniform3f(lit.u("uEye"), eyeX, eyeY, eyeZ)
         glUniform3f(lit.u("uKeyDir"), sunDir[0], sunDir[1], sunDir[2])
         when (trackId) {
-            0 -> {
+            0, 3, 6 -> {
                 glUniform3f(lit.u("uKeyCol"), 1.65f, 1.05f, 0.65f)
                 glUniform3f(lit.u("uRimCol"), 0.58f, 0.74f, 1.15f)
                 glUniform3f(lit.u("uHemiSky"), 0.68f, 0.48f, 0.58f)
                 glUniform3f(lit.u("uHemiGround"), 0.22f, 0.15f, 0.25f)
                 glUniform4f(lit.u("uFog"), 0.64f, 0.33f, 0.36f, 0.0046f)
             }
-            1 -> {
+            1, 5 -> {
                 glUniform3f(lit.u("uKeyCol"), 1.55f, 0.48f, 0.85f)
                 glUniform3f(lit.u("uRimCol"), 0.48f, 1.25f, 1.55f)
                 glUniform3f(lit.u("uHemiSky"), 0.65f, 0.72f, 1.0f)
@@ -1203,7 +1367,7 @@ internal class TrackScene(
         glUniform3f(ash.u("uEye"), eyeX, eyeY, eyeZ)
         glUniform3f(ash.u("uSun"), sunDir[0], sunDir[1], sunDir[2])
         glUniform4f(ash.u("uFog"), fogR, fogG, fogB, fogD)
-        glUniform1f(ash.u("uRoute"), trackId.toFloat())
+        glUniform1f(ash.u("uRoute"), when (trackId) { 3, 4, 6 -> 0f; 5 -> 1f; else -> trackId.toFloat() })
         glUniform1f(ash.u("uTier"), tier.toFloat())
         glUniform1f(ash.u("uOrigin"), (playerDist - 10f) * 5f / segLen)
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, roadAlbedoTex); glUniform1i(ash.u("uAlbedo"), 0)
@@ -1238,9 +1402,11 @@ internal class TrackScene(
         for (batch in sceneryBatches) {
             if (batch.list.count == 0) continue
             when (batch.kind) {
-                0 -> {
+                0, 5, 6 -> {
                     setupTrackLights(shaders, eyeX, eyeY, eyeZ, vp)
-                    glBindTexture(GL_TEXTURE_2D, whiteTex)
+                    glBindTexture(GL_TEXTURE_2D, when (batch.kind) { 5 -> blossomTex; 6 -> cliffTex; else -> whiteTex })
+                    glUniform1f(shaders.lit.u("uAlphaTest"), if (batch.kind == 5) .38f else 0f)
+                    glUniform1f(shaders.lit.u("uUvScale"), if (batch.kind == 6) 3f else 1f)
                     glUniform1f(shaders.lit.u("uHasNormal"), 0f)
                     glUniform4f(shaders.lit.u("uMat"), batch.rough, batch.metal, 0f, 0f)
                     batch.list.draw(batch.mesh.vbo, batch.mesh.vertexCount, instanced)
@@ -1327,14 +1493,14 @@ internal class TrackScene(
         glUniform3f(sk.u("uSun"), sunDir[0], sunDir[1], sunDir[2])
         glUniform3f(sk.u("uEye"), eyeX, eyeY, eyeZ)
         glUniform1f(sk.u("uTime"), time)
-        glUniform1f(sk.u("uMode"), trackId.toFloat())
+        glUniform1f(sk.u("uMode"), if (trackId >= 3) trackId + 2f else trackId.toFloat())
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, skyTex); glUniform1i(sk.u("uTex"), 0)
         glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, noiseTex); glUniform1i(sk.u("uNoise"), 1)
         skyDome.drawSingle(idMat)
-        if (trackId == 0) {
+        if (trackId == 0 || trackId >= 3) {
             glUniform3f(sk.u("uCenter"), eyeX, 0f, eyeZ)
             glUniform1f(sk.u("uScale"), 1100f)
-            glUniform1f(sk.u("uMode"), 3f)
+            glUniform1f(sk.u("uMode"), if (trackId >= 3) trackId + 6f else 3f)
             oceanMesh.drawSingle(idMat)
         }
         glDepthMask(true)
@@ -1467,6 +1633,7 @@ internal class TrackScene(
         sceneryBatches.forEach { it.mesh.dispose(); it.list.dispose() }
         val texList = mutableListOf(roadAlbedoTex, roadNormTex, roadMaskTex, sponsorTex, finishBannerTex, finishStripeTex, signTex, portalTex, roadLightsTex)
         if (skyTex != whiteTex) texList.add(skyTex)
+        if (blossomTex != whiteTex) texList.add(blossomTex)
         if (cliffTex != whiteTex) texList.add(cliffTex)
         if (cliffNormTex != whiteTex) texList.add(cliffNormTex)
         if (facadeTex != whiteTex) texList.add(facadeTex)

@@ -30,10 +30,24 @@ export class Race {
         wasm.race_axes(this.__wbg_ptr, steer, throttle, brake);
     }
     /**
+     * @returns {boolean}
+     */
+    brake_now() {
+        const ret = wasm.race_brake_now(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * @returns {number}
      */
     chain() {
         const ret = wasm.race_chain(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    clean_turns() {
+        const ret = wasm.race_clean_turns(this.__wbg_ptr);
         return ret >>> 0;
     }
     /**
@@ -183,6 +197,27 @@ export class Race {
     track_ptr() {
         const ret = wasm.race_track_ptr(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    turn_count() {
+        const ret = wasm.race_turn_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    turn_distance() {
+        const ret = wasm.race_turn_distance(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    turn_speed() {
+        const ret = wasm.race_turn_speed(this.__wbg_ptr);
+        return ret;
     }
 }
 if (Symbol.dispose) Race.prototype[Symbol.dispose] = Race.prototype.free;

@@ -439,7 +439,8 @@ internal class BikeRig(
         )
         val halfPi = (PI / 2.0).toFloat()
         // Front carbon hugger
-        carbon.torus(0.375f, 0.027f, 8, 28, GUNMETAL, 0f, 0.36f, -0.79f, ry = halfPi, rz = 0.49f, sx = 4.5f, arc = 1.94f)
+        // PartsBuilder scales before rotation. Widen the tube along the axle.
+        carbon.torus(0.375f, 0.027f, 8, 28, GUNMETAL, 0f, 0.36f, -0.79f, ry = halfPi, rz = 0.49f, sz = 4.75f, arc = 1.94f)
         // Handlebar tube
         frame.rod(-0.493f, 1.086f, -0.574f, 0.493f, 1.086f, -0.574f, 0.02f, GUNMETAL, 0.02f, 8)
 

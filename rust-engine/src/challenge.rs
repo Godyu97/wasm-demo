@@ -1,8 +1,8 @@
 // Distances in track metres, then lateral offset (+ right). Each route has
 // deliberate apexes and lane changes, independent of the pickup spawns.
-use crate::{DT, N, Race, combat::*};
+use crate::{DT, N, Race, combat::*, track::Bend};
 
-pub const GATES: [[(f32, f32); 10]; 3] = [
+pub const GATES: [[(f32, f32); 10]; 7] = [
     [
         (145., 2.6),
         (392., 3.4),
@@ -39,6 +39,54 @@ pub const GATES: [[(f32, f32); 10]; 3] = [
         (3100., -3.4),
         (3500., 3.2),
     ],
+    [
+        (186., 2.8),
+        (373., 2.7),
+        (706., -3.2),
+        (960., 3.1),
+        (1290., 2.5),
+        (1680., 3.2),
+        (2015., -2.8),
+        (2350., 2.8),
+        (2780., -2.6),
+        (3080., 3.1),
+    ],
+    [
+        (146., -2.8),
+        (417., 3.),
+        (645., 2.7),
+        (925., -3.1),
+        (1300., 2.6),
+        (1570., 3.),
+        (1780., -3.),
+        (2090., 3.),
+        (2460., -2.8),
+        (2820., 2.9),
+    ],
+    [
+        (253., 3.3),
+        (680., -3.5),
+        (1090., 3.6),
+        (1660., 3.2),
+        (1870., -3.),
+        (2050., -3.5),
+        (2420., 3.4),
+        (2790., 3.7),
+        (3350., -3.2),
+        (3820., 3.4),
+    ],
+    [
+        (173., -2.7),
+        (473., 2.8),
+        (767., 3.),
+        (1140., 3.2),
+        (1450., -2.8),
+        (1760., 3.),
+        (2190., 3.2),
+        (2500., -2.9),
+        (2890., 2.7),
+        (3310., 2.8),
+    ],
 ];
 pub const RADIUS: f32 = 1.8;
 
@@ -49,13 +97,56 @@ pub struct Challenge {
     pub longest: u32,
     pub charge: f32,
     pub passes: u32,
+    pub clean: u32,
+    bend_index: usize,
     gate_index: usize,
     target: Option<usize>,
     window: f32,
 }
 
 impl Race {
+    pub(crate) fn next_bend(&self) -> Option<(&Bend, f32)> {
+        let bends = &self.track.bends;
+        let index = self.challenge.bend_index;
+        if index >= bends.len() * self.lap_count {
+            return None;
+        }
+        let bend = &bends[index % bends.len()];
+        let lap = index / bends.len();
+        Some((
+            bend,
+            bend.s + lap as f32 * self.track.length - self.bikes[0].s,
+        ))
+    }
+
+    fn apex(&mut self) {
+        let Some((bend, gap)) = self.next_bend() else {
+            return;
+        };
+        if gap > 0. {
+            return;
+        }
+        let sign = bend.curve.signum();
+        let target = bend.speed(self.tune);
+        self.challenge.bend_index += 1;
+        let p = &mut self.bikes[0];
+        let inside = p.x * sign;
+        if (0.7..self.track.width - 1.).contains(&inside)
+            && -p.lean * sign > 0.21
+            && (0.72..=1.12).contains(&(p.speed / target))
+            && p.stun == 0.
+            && p.slide == 0.
+            && p.crash == 0.
+            && p.height == 0.
+        {
+            p.nitro = (p.nitro + 12.).min(100.);
+            self.challenge.clean += 1;
+            p.events |= APEX;
+        }
+    }
+
     pub(crate) fn skills(&mut self) {
+        self.apex();
         let gates = &GATES[self.track.id as usize];
         let c = &mut self.challenge;
         let p = &mut self.bikes[0];

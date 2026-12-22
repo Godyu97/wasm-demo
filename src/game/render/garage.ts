@@ -5,6 +5,19 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 import { Session, paint, neon } from "../session";
 import { finishes, motorcycle } from "./motorcycle";
 import { Parts, random, radial, texture, disposeTree } from "./geometry";
+import type { Road } from "../simulation";
+
+function courseTube(road: Road) {
+  const points = Array.from({ length: 192 }, (_, i) => road.point((i * road.length) / 192));
+  const box = new T.Box3().setFromPoints(points),
+    mid = box.getCenter(new T.Vector3()),
+    scale = 2.4 / box.getSize(new T.Vector3()).length();
+  const path = new T.CatmullRomCurve3(
+    points.map((p) => p.sub(mid).multiplyScalar(scale)),
+    true,
+  );
+  return new T.TubeGeometry(path, 384, 0.012, 6, true);
+}
 
 export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Artwork) {
   const rng = random(211),
@@ -174,22 +187,13 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
     light.position.set(x, y, z);
     scene.add(light);
   }
-  const road = s.sim.road;
-  const points = Array.from({ length: 192 }, (_, i) => road.point((i * road.length) / 192));
-  const box = new T.Box3().setFromPoints(points),
-    mid = box.getCenter(new T.Vector3()),
-    scale = 2.4 / box.getSize(new T.Vector3()).length();
+  let road = s.sim.road;
   const map = new T.Group();
-  const path = new T.CatmullRomCurve3(
-    points.map((p) => p.sub(mid).multiplyScalar(scale)),
-    true,
+  const outline = new T.Mesh(
+    courseTube(road),
+    new T.MeshBasicMaterial({ color: new T.Color(0.1, 4, 5) }),
   );
-  map.add(
-    new T.Mesh(
-      new T.TubeGeometry(path, 384, 0.012, 6, true),
-      new T.MeshBasicMaterial({ color: new T.Color(0.1, 4, 5) }),
-    ),
-  );
+  map.add(outline);
   const city = new Parts();
   for (let i = 0; i < 150; i++) {
     const h = rng() * 0.32;
@@ -230,8 +234,14 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
         mobile = camera.aspect < 0.8;
       rack.visible = detail;
       bike.root.visible = !tracks;
+      if (tracks && road !== s.sim.road) {
+        road = s.sim.road;
+        outline.geometry.dispose();
+        outline.geometry = courseTube(road);
+      }
       map.visible = tracks;
       map.rotation.y = t * 0.15;
+      map.scale.setScalar(camera.aspect < 1.35 ? .8 : .91);
       const angle = 2.22 + s.angle + (detail ? 0 : 0.14 * Math.sin(t * 0.29));
       bike.root.rotation.y = angle;
       wash.material.opacity = 0.32 + 0.055 * Math.cos(t * 2.45);
@@ -246,10 +256,10 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
       camera.lookAt(0, 0.69, 0);
       horizontal = T.MathUtils.lerp(
         horizontal,
-        mobile ? 0 : detail || tracks ? -205 : -170,
+        mobile ? 0 : tracks ? -260 : detail ? -205 : -170,
         t > 0 ? k : 1,
       );
-      vertical = T.MathUtils.lerp(vertical, mobile ? (detail || tracks ? 303 : 142) : 10, t > 0 ? k : 1);
+      vertical = T.MathUtils.lerp(vertical, tracks ? 151 : mobile ? (detail ? 303 : 142) : 10, t > 0 ? k : 1);
       camera.setViewOffset(
         1000 * camera.aspect,
         1000,

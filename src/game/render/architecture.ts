@@ -1,4 +1,5 @@
 import * as T from "three";
+import { routes } from "../progress";
 import type { Artwork } from "./art";
 import { Parts, TAU, texture } from "./geometry";
 
@@ -51,7 +52,7 @@ export function orbitalSpire(tower: ReturnType<typeof skylineTower>) {
 
 export function sponsorBoard(id: number) {
   const face = texture(768, 256, (ctx) => {
-    const color = ["#ff5b45", "#ff2880", "#32e7ff"][id];
+    const { color, board, place } = routes[id];
     ctx.fillStyle = "#090c19";
     ctx.fillRect(0, 0, 768, 256);
     ctx.fillStyle = color;
@@ -61,11 +62,11 @@ export function sponsorBoard(id: number) {
     for (let j = 0; j < 3; j++) ctx.fillRect(30 + j * 53, 41, 36, 160);
     ctx.fillStyle = "#eef7ff";
     ctx.font = "900 117px Arial, sans-serif";
-    ctx.fillText(["VOLT R7", "NOVA", "ORBITAL"][id], 210, 143, 462);
+    ctx.fillText(board, 210, 143, 462);
     ctx.font = "bold 30px monospace";
     ctx.fillStyle = color;
     ctx.fillText(
-      ["P A C I F I C   /   0 1", "K O W L O O N   /   0 2", "S P I R E   /   0 3"][id],
+      place.toUpperCase().split("").join(" ") + "  /  0" + (id + 1),
       220,
       194,
     );

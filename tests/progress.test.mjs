@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { standings, readProfile, readTrace, reference, medalIndex } from "../src/game/progress.ts";
+import {
+  cupRoutes,
+  routes,
+  standings,
+  readProfile,
+  readTrace,
+  reference,
+  medalIndex,
+} from "../src/game/progress.ts";
 
 test("Cup progress survives reload and ties use the last round's actual order", () => {
   const rounds = [
@@ -13,7 +21,9 @@ test("Cup progress survives reload and ties use the last round's actual order", 
   assert.equal(p.cupLevel, 2);
   assert.equal(p.tune, 1);
   assert.equal(p.laps, 3);
-  assert.deepEqual(p.trial, [52, 0, 0]);
+  assert.deepEqual(p.trial, [52, 0, 0, 0, 0, 0, 0]);
+  assert.equal(routes.length, 7);
+  assert.deepEqual(cupRoutes, routes.slice(0, 3));
   assert.deepEqual(standings(p.rounds).slice(0, 2), [
     { id: 1, total: 27, last: 0 },
     { id: 0, total: 27, last: 1 },
@@ -33,7 +43,24 @@ test("A broken cup save is isolated from valid preferences and records", () => {
     single: [55, 0, 0],
   };
   const p = readProfile(JSON.stringify(save), true, true);
-  assert.deepEqual(p, { ...defaults, zh: false, single: [55, 0, 0] });
+  assert.deepEqual(p, { ...defaults, zh: false, single: [55, 0, 0, 0, 0, 0, 0] });
+});
+
+test("World records and touch preferences recover independently", () => {
+  const p = readProfile(
+    JSON.stringify({
+      trial: [53, 63, 67, -1, "bad", 65, 58],
+      mirror: true,
+      sensitivity: 2,
+    }),
+    false,
+    true,
+  );
+  assert.deepEqual(p.trial, [53, 63, 67, 0, 0, 65, 58]);
+  assert.equal(p.auto, true);
+  assert.equal(p.mirror, true);
+  assert.equal(p.sensitivity, 2);
+  assert.equal(readProfile('{"sensitivity":-1}', false, true).sensitivity, 1);
 });
 
 test("Ghost playback interpolates both elapsed time and distance, even after a stop", () => {
@@ -61,4 +88,8 @@ test("Time trial medals use the chosen circuit and include exact thresholds", ()
   assert.equal(medalIndex(1, 48.01), 1);
   assert.equal(medalIndex(2, 71), 2);
   assert.equal(medalIndex(0, 57), -1);
+  for (const [id, route] of routes.entries()) {
+    route.medals.forEach((seconds, rank) => assert.equal(medalIndex(id, seconds), rank));
+    assert.equal(medalIndex(id, route.medals[2] + 0.01), -1);
+  }
 });

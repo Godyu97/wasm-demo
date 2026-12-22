@@ -5,7 +5,7 @@ Hold **W** to start a quick race against seven rivals. Tap **K** when the countd
 | Event | How to play |
 | --- | --- |
 | Quick race | Start with one lap on Street difficulty. Open **Track select** to choose one to three laps and Street, Pro or Elite rivals. |
-| Neon Cup | Race two laps on each circuit. Points from first to eighth are 15, 12, 10, 8, 6, 4, 2 and 1. The most recent finish breaks ties. Resume between rounds at the same difficulty. A top-three overall finish unlocks Solar gold paint. |
+| Neon Cup | Race two laps each on Pacific Coast, Neo-Kowloon and Orbital Spire. Points from first to eighth are 15, 12, 10, 8, 6, 4, 2 and 1. The most recent finish breaks ties. Resume between rounds at the same difficulty. A top-three overall finish unlocks Solar gold paint. |
 | Time trial | Run one solo lap without rivals or pickups. Aim for bronze, silver or gold. Your best run becomes a ghost on the next attempt. The live gap compares elapsed times at the same distance. |
 
 Drag the bike in **Garage** to preview the paint and lights. Choose a starting weapon and a setup. **Grip** improves braking and cornering, **Sprint** favors straight-line speed and **Balanced** combines both. Use the language button at the top right to switch between English and Simplified Chinese.
@@ -15,6 +15,14 @@ Drag the bike in **Garage** to preview the paint and lights. Choose a starting w
 | Pacific Coast · Neon Dusk | 2.57 km | Follow the chevrons around the cliffs. |
 | Neo-Kowloon Megaway | 3.20 km | Brake before tight turns and tunnel entrances. |
 | Orbital Spire Circuit | 3.80 km | Nitro over a crest extends the jump. Steering is reduced until touchdown. |
+| Mount Fuji · First Light | 3.45 km | Set up early for the uphill switchbacks between the torii gates. |
+| Li River · Jade Mist | 3.05 km | Ease off the throttle and change direction smoothly through linked S-bends. |
+| The Bund · After Dark | 4.10 km | Build speed under the illuminated bridge cables, then brake for the chicane. |
+| Brooklyn Bridge · Golden Hour | 3.65 km | Carry speed across the river and move inside before the bridge exit. |
+
+Quick races and time trials support all seven tracks. The four world routes are fictional closed courses inspired by real landscapes. The garage card opens a gallery with route shapes, distances, elevation ranges and personal records. Existing three-track saves keep their original indices.
+
+The corner display gives direction, suggested speed in km/h and distance to the apex. Red signals that braking should begin based on current speed and bike setup. Lean toward the inside at close to the suggested speed to earn 12 nitro. Each scored bend counts once per lap. The pause and results screens show how many you hit.
 
 Pause to inspect the speed trace, peak speed, completed laps, gates, passes and knockdowns. A finishing blow with a weapon or EMP counts as a knockdown. The browser keeps the original settings and three-lap records in `motorush.v1`, progress and other records in `motorush.series.v1`, and each circuit's ghost in `motorush.ghost.v1.<trackId>`. If storage is unavailable the game keeps progress in memory for this session.
 
@@ -52,7 +60,7 @@ Open the [module menu](http://127.0.0.1:3456/) or go directly to [MotoRush](http
 | Open controls / toggle sound | H / M |
 | Start or race again | Enter or the on-screen button |
 
-Touchscreens start with automatic throttle. Tap the lightning bolt on **1** to launch. The circular controls support simultaneous steering, braking and attacks. Tap the weapon and item slots to switch or use them. **Settings** lets you switch to a manual throttle and toggle the racing line.
+Touchscreens start with automatic throttle. Tap the lightning bolt on **1** to launch. Slide a thumb across the arrows to steer, staying near the centre for small corrections. Slide your other thumb between pedals to change actions without lifting. Tap the weapon and item slots to switch or use them. **Settings** offers mirrored controls, three steering sensitivity levels, manual throttle and an option to hide the racing line and brake cues.
 
 On a standard gamepad, use the D-pad to move through buttons, **A** to select and **B** to go back. Steer with the left stick, accelerate with **RT** and brake with **LT**. **A** boosts, **LB** and **RB** attack, **X** uses the pickup and **Y** switches weapons. Press **Start** to pause or resume.
 
@@ -179,7 +187,7 @@ The bike field order is defined in `Field` in `src/game/simulation.ts` and writt
 
 The event mask includes `BumpLeft` (1024) and `BumpRight` (2048). They indicate the contact side on each bike when riders close at speed. Sustained contact emits once per pair until the riders separate. These cosmetic events leave health and hit-stop unchanged.
 
-`Gate` (4096), `Draft` (8192), `Pass` (16384) and `Launch` (32768) trigger the HUD and audio cues. The line, map and gate visuals read gate locations from the Rust course definitions.
+`Gate` (4096), `Draft` (8192), `Pass` (16384), `Launch` (32768) and `Apex` (65536) trigger the HUD and audio cues. The line, map and gate visuals read gate locations from the Rust course definitions. `turn_speed()` gives a signed km/h target (negative left, positive right, zero when clear). `turn_distance()` reports metres and `brake_now()` includes reaction time. `turn_count()` gives the number of scored bends per lap and `clean_turns()` counts successes across the race.
 
 The bikes and circuits combine procedural geometry and Canvas graphics with locally bundled WebP textures. The garage preloads the selected circuit. See the [art direction, sources and prompts](docs/moto-art.md) for details. Audio is synthesized in the browser. The HUD uses Tailwind, locally bundled Barlow fonts and Lucide icons. The post-processing chain uses ACES filmic tone mapping, multiscale bloom, a vignette, radial speed blur and impact color separation. The canvas adjusts its internal resolution under load. The DOM HUD stays at display resolution.
 
