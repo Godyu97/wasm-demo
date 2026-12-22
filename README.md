@@ -32,7 +32,7 @@ cargo install wasm-pack --locked
 pnpm build:wasm && pnpm dev
 ```
 
-Open [MotoRush](http://127.0.0.1:3456/) or the local URL printed by Next.js. Rebuild the WASM module after changing the Rust sources. The generated bindings and binary are included in `src/engine`, so a frontend-only session can start with `pnpm dev`.
+Open the [module menu](http://127.0.0.1:3456/) or go directly to [MotoRush](http://127.0.0.1:3456/moto). Rebuild the WASM module after changing the Rust sources. The generated bindings and binary are included in `src/engine`, so a frontend-only session can start with `pnpm dev`.
 
 ## Controls
 

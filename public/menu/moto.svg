@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#9b528f"/><stop offset=".38" stop-color="#ff7262"/><stop offset=".65" stop-color="#ffcc73"/>
+    </linearGradient>
+    <path id="palm" d="M0 0Q-2-22 6-38L-6-27L-4-33L-11-29Q-8-38 4-39L-14-41L-8-44L-12-45Q-1-48 6-41Q7-52 20-53L16-50H21L9-41Q20-46 27-37L20-39L22-36L10-39Q18-34 15-26L12-31V-27L7-37Q2-20 5 0Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H160V100H0Z"/>
+  <circle cx="80" cy="45" r="29" fill="#fff298"/>
+  <path stroke="#ff9661" d="M48 43H112M48 47H112M48 51H112M48 55H112" stroke-width="1.6"/>
+  <path fill="#ffd19a" d="M0 19H26L47 21H0M160 27H124L104 29H160M34 32H62L45 33H34"/>
+  <path fill="#ab526a" d="M0 36L26 47H34L50 56L65 58L80 64L105 54L115 55L132 44L160 37V70H0"/>
+  <path fill="#372044" d="M0 43L32 56H45L79 65L115 55H128L160 41V100H0"/>
+  <g fill="#221832">
+    <use href="#palm" transform="translate(16 65)"/><use href="#palm" transform="translate(39 65) scale(.54)"/>
+    <use href="#palm" transform="translate(150 66) scale(-1.14 1.14)"/><use href="#palm" transform="translate(122 64) scale(-.46 .46)"/>
+  </g>
+  <path fill="#fa6172" d="M0 62L73 64L0 66M160 62L87 64L160 66M0 79L76 64H84L160 79V89L80 64L0 89"/>
+  <path fill="#715075" d="M0 100L76 64H84L160 100"/>
+  <path fill="#271b38" d="M12 100L76 64H84L148 100"/>
+  <path fill="#ffdfac" d="M16 100L76 64L24 100M144 100L84 64L136 100M79 68H81L82 73H78M77 79H83L86 93H74"/>
+</svg>

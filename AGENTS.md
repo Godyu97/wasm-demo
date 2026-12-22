@@ -12,7 +12,7 @@
 
 | 页面 | Rust 源码 | 构建命令 | 生成目录 | 前端接入 |
 | --- | --- | --- | --- | --- |
-| 赛车 `/` | `rust-engine/src/` | `pnpm build:wasm` | `src/engine/` | `src/game/simulation.ts` |
+| 赛车 `/moto` | `rust-engine/src/` | `pnpm build:wasm` | `src/engine/` | `src/game/simulation.ts` |
 | 实验室 `/lab`、竞技场 `/arena` | `rust-wasm/src/` | `pnpm build:lab` | `src/wasm/` | `src/lib/wasm.ts` 的 `loadWasm()` |
 
 ## 本地开发
