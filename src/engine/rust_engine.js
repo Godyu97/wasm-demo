@@ -22,6 +22,21 @@ export class Race {
         return ret;
     }
     /**
+     * @param {number} steer
+     * @param {number} throttle
+     * @param {number} brake
+     */
+    axes(steer, throttle, brake) {
+        wasm.race_axes(this.__wbg_ptr, steer, throttle, brake);
+    }
+    /**
+     * @returns {number}
+     */
+    chain() {
+        const ret = wasm.race_chain(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * @param {number} track_id
      * @param {number} weapon_id
      */
@@ -29,10 +44,69 @@ export class Race {
         wasm.race_configure(this.__wbg_ptr, track_id, weapon_id);
     }
     /**
+     * @param {number} level
+     * @param {number} laps
+     * @param {boolean} solo
+     */
+    contest(level, laps, solo) {
+        wasm.race_contest(this.__wbg_ptr, level, laps, solo);
+    }
+    /**
      * @returns {number}
      */
     current() {
         const ret = wasm.race_current(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    draft() {
+        const ret = wasm.race_draft(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    draft_passes() {
+        const ret = wasm.race_draft_passes(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    gate_count() {
+        const ret = wasm.race_gate_count(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} index
+     * @returns {number}
+     */
+    gate_distance(index) {
+        const ret = wasm.race_gate_distance(this.__wbg_ptr, index);
+        return ret;
+    }
+    /**
+     * @param {number} index
+     * @returns {number}
+     */
+    gate_offset(index) {
+        const ret = wasm.race_gate_offset(this.__wbg_ptr, index);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    gate_radius() {
+        const ret = wasm.race_gate_radius(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    gates() {
+        const ret = wasm.race_gates(this.__wbg_ptr);
         return ret >>> 0;
     }
     grid_weapon() {
@@ -53,6 +127,13 @@ export class Race {
         const ret = wasm.race_lap_time(this.__wbg_ptr, index);
         return ret;
     }
+    /**
+     * @returns {number}
+     */
+    longest_chain() {
+        const ret = wasm.race_longest_chain(this.__wbg_ptr);
+        return ret >>> 0;
+    }
     constructor() {
         const ret = wasm.race_new();
         this.__wbg_ptr = ret;
@@ -61,6 +142,12 @@ export class Race {
     }
     reset() {
         wasm.race_reset(this.__wbg_ptr);
+    }
+    /**
+     * @param {number} tune
+     */
+    setup(tune) {
+        wasm.race_setup(this.__wbg_ptr, tune);
     }
     /**
      * @returns {number}

@@ -26,6 +26,7 @@ export function twill() {
 // Side panels use metre-space UVs. Mirror only the type on the far side so
 // both the speed stripes and the lettering read correctly at any garage angle.
 export function graphics(color: string, neon: string) {
+  const gold = color === "#ff9c29";
   const map = texture(1024, 1536, (c) => {
     for (const side of [1, -1]) {
       c.save();
@@ -41,6 +42,16 @@ export function graphics(color: string, neon: string) {
         c.stroke();
       };
       const black = "#0c1019";
+      if (gold) {
+        const foil = c.createLinearGradient(235, 0, 720, 640);
+        ["#986526", "#ffd075", "#ff9c29", "#ffc24e", "#80522b"].forEach((v, i) => foil.addColorStop(i / 4, v));
+        c.fillStyle = foil;
+        c.fillRect(0, 0, 1024, 768);
+        c.fillStyle = "#20192038";
+        for (let y = 0; y < 16; y++) {
+          for (let x = 0; x < 22; x++) c.fillRect(55*x + 27*(y%2), y*38, 26, 37);
+        }
+      }
       stripe(black, 119, -30, 245, 358, 32);
       stripe("#eef4f8", 12, -30, 317, 343, 112);
       stripe(black, 35, 212, 752, 377, 420);
@@ -48,8 +59,22 @@ export function graphics(color: string, neon: string) {
       stripe(black, 205, 273, 612, 1048, 205);
       stripe("#f6f7fa", 23, 414, 398, 1052, 62);
       stripe(black, 17, 646, 250, 1012, 57);
+      stripe(black, 5, 178, 108, 344, 18);
+      stripe("#fff", 6, 392, 582, 1024, 248);
+      for (let j = 0; j < 8; j++) {
+        stripe(black, 6, 119 + j * 14, 207 - j * 8, 130 + j * 14, 184 - j * 8);
+        stripe(neon, 6, 852 + j * 12, 237 - j * 6, 860 + j * 12, 213 - j * 6);
+      }
       stripe(neon, 9, 375, 472, 1027, 130);
       for (let i = 0; i < 7; i++) stripe(color, 8, 445 + i * 17, 501 - 9 * i, 463 + i * 17, 466 - 9 * i);
+      c.save();
+      c.translate(348, 404);
+      c.scale(side, 1);
+      c.textAlign = "center";
+      c.fillStyle = "#eef5ff";
+      c.font = "italic 900 18px Arial, sans-serif";
+      c.fillText(gold ? "NEON CUP" : "MR SPORT", 0, 0);
+      c.restore();
       c.save();
       c.translate(464, 279);
       c.rotate(-0.18);
@@ -76,8 +101,8 @@ export function graphics(color: string, neon: string) {
   });
   return new T.MeshPhysicalMaterial({
     map,
-    roughness: 0.28,
-    metalness: 0.26,
+    roughness: gold ? 0.21 : 0.29,
+    metalness: gold ? 0.66 : 0.21,
     clearcoat: 0.92,
     clearcoatRoughness: 0.15,
   });

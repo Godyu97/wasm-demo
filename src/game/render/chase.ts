@@ -8,7 +8,8 @@ const { clamp, damp, smoothstep } = T.MathUtils;
 export function chaseCamera(sim: Simulation, lens: Lens) {
   const { road } = sim;
   const target = new T.Vector3();
-  const screen = new T.Vector3();
+  const screen = new T.Vector3(),
+    dolly = new T.Vector3();
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let bank = 0,
     pan = 0,
@@ -29,7 +30,14 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
     lens.reset();
   }
 
-  function update(camera: T.PerspectiveCamera, dt: number, time: number, hit: Contact, events: number) {
+  function update(
+    camera: T.PerspectiveCamera,
+    dt: number,
+    time: number,
+    hit: Contact,
+    events: number,
+    countdown: number,
+  ) {
     const s = sim.value(F.Distance);
     const v = sim.value(F.Speed);
     const offset = sim.value(F.Offset);
@@ -106,6 +114,16 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
       portrait * 9 -
       recoil * 5 -
       crash * 4;
+    if (countdown > 0 && !motion.matches) {
+      // Sweep from a low three-quarter view into the exact racing camera.
+      const blend = smoothstep(countdown, 0.45, 3);
+      const angle = blend * 1.27;
+      road.point(-3.85 * Math.cos(angle), -3.85 * Math.sin(angle), 1.11, dolly);
+      camera.position.lerp(dolly, blend);
+      road.point(0.3, 0.07, 0.94, dolly);
+      target.lerp(dolly, 1 - (1 - blend) ** 4);
+      camera.fov -= 17 * blend;
+    }
     camera.updateProjectionMatrix();
     camera.lookAt(target);
     camera.rotateZ(arc * bank + recoil * side * 0.062 * jolt);
@@ -127,5 +145,22 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
     return touchdown;
   }
 
-  return { reset, update };
+  // Finish on the actual bike and pose from the final tick. A slow camera
+  // move continues independently while the clock and all physics stay frozen.
+  function podium(camera: T.PerspectiveCamera, elapsed: number, wide: boolean) {
+    const s = sim.value(F.Distance);
+    const x = sim.value(F.Offset);
+    const side = x < 0 ? 1 : -1;
+    const angle = 0.92 + (motion.matches ? 0 : 0.27 * Math.sin(elapsed * 0.28));
+    const radius = wide ? Math.max(4.12, 6.75 / camera.aspect) : Math.max(3.7, 5.9 / camera.aspect);
+    road.point(s + radius * Math.cos(angle), x + side * radius * Math.sin(angle), 1.15, camera.position);
+    target.set(sim.value(F.X), sim.value(F.Y) + 0.88, sim.value(F.Z));
+    camera.fov = 45;
+    camera.lookAt(target);
+    const width = 1000 * camera.aspect;
+    camera.setViewOffset(width, 1000, width * (wide ? -0.27 : -0.21), 0, width, 1000);
+    camera.updateMatrixWorld();
+    lens.reset();
+  }
+  return { reset, update, podium };
 }

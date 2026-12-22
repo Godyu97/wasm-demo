@@ -19,6 +19,7 @@ export class Synth {
       bus.gain.setTargetAtTime(Math.min(1, vol[i] / 100), this.context.currentTime, 0.035),
     );
   }
+  private chime = this.context.createGain();
   private engine = this.context.createGain();
   private wind = this.context.createGain();
   private skid = this.context.createGain();
@@ -29,6 +30,8 @@ export class Synth {
     this.master.gain.value = this.engine.gain.value = this.wind.gain.value = this.skid.gain.value = 0;
     const compressor = c.createDynamicsCompressor();
     for (const bus of [this.music, this.effects, this.motor]) bus.connect(this.master);
+    this.chime.gain.value = 0;
+    this.chime.connect(compressor);
     this.master.connect(compressor).connect(c.destination);
     const low = c.createBiquadFilter();
     low.type = "lowpass";
@@ -90,8 +93,32 @@ export class Synth {
       osc.stop(t + duration);
     }
   }
+  private tone(hz: number, length: number, delay = 0, out = this.effects) {
+    const c = this.context, at = c.currentTime + delay;
+    const osc = c.createOscillator(), env = c.createGain();
+    osc.type = "triangle";
+    osc.frequency.value = hz;
+    env.gain.setValueAtTime(0, at);
+    env.gain.linearRampToValueAtTime(0.31, at + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    osc.connect(env).connect(out);
+    osc.start(at);
+    osc.stop(at + length);
+  }
+  lights(count: number) {
+    this.tone(count ? 440 : 880, count ? 0.36 : 0.75);
+    if (!count) this.tone(1320, 0.54, 0.075);
+  }
+  finish(won: boolean) {
+    this.chime.gain.setTargetAtTime(this.effects.gain.value * 0.57, this.context.currentTime, 0.01);
+    (won ? [330, 494, 659, 988, 1318] : [294, 440, 587]).forEach((n, i) =>
+      this.tone(n, 0.94, i * 0.115, this.chime));
+  }
   enable(on: boolean) {
+    this.chime.gain.setTargetAtTime(0, this.context.currentTime, 0.02);
     if (on) void this.context.resume();
+    else for (const bus of [this.engine, this.wind, this.skid])
+      bus.gain.setTargetAtTime(0, this.context.currentTime, 0.04);
     this.master.gain.setTargetAtTime(on ? 0.58 : 0, this.context.currentTime, 0.035);
   }
   private percussion(at: number, step: number, intensity: number) {
@@ -154,6 +181,12 @@ export class Synth {
     this.engine.gain.setTargetAtTime(0.067 + rpm * 0.057 + boost * 0.034, t, 0.056);
     this.wind.gain.setTargetAtTime((v / 80) ** 2 * 0.27 + boost * 0.42, t, 0.1);
     this.skid.gain.setTargetAtTime(sim.value(F.Slip) * 0.67, t, 0.046);
+    if (flags & (Signal.Gate | Signal.Pass | Signal.Draft)) {
+      const root = flags & Signal.Gate ? 660 + Math.min(sim.chain, 6) * 55 : 494;
+      this.tone(root, 0.35);
+      this.tone(root * 1.5, 0.55, 0.07);
+      if (flags & Signal.Pass) this.tone(root * 2, 0.5, 0.14);
+    }
     if (flags & Signal.Boost) this.burst(320, 4800, 0.68, 0.83, true);
     if (flags & Signal.Swing) this.burst(1850, 310, 0.23, 0.34, true);
     if (flags & (Signal.Hit | Signal.Strike | Signal.Wall)) {

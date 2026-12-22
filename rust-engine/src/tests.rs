@@ -220,3 +220,119 @@ fn vertical_clearance_and_direct_knockdown() {
     r.contacts();
     assert_eq!(r.knockdowns(), 1);
 }
+
+#[test]
+fn launch_only_fires_on_the_grid_and_reset_keeps_contest_rules() {
+    let mut r = Race::new();
+    r.contest(2, 2, false);
+    assert_eq!(r.top_speed(), 0.);
+    assert_eq!(r.states[r.current][3], 2.);
+    r.advance(1. / 120., GAS, START_BOOST);
+    assert_ne!(r.bikes[0].events & LAUNCH, 0);
+    assert!(r.bikes[0].boosting);
+    assert_eq!(r.bikes[0].nitro, 100.);
+    r.advance(1. / 120., GAS, START_BOOST);
+    assert_eq!(r.bikes[0].events & LAUNCH, 0);
+    r.reset();
+    assert_eq!(r.lap_count, 2);
+    assert_eq!(r.bikes[0].speed, 0.);
+    r.advance(1. / 60., BRAKE, START_BOOST);
+    assert!(!r.bikes[0].boosting);
+}
+
+#[test]
+fn gates_score_once_per_crossing_and_repeat_next_lap() {
+    let mut r = Race::new();
+    r.contest(1, 2, false);
+    for i in 0..=r.gate_count() {
+        r.bikes[0].s = r.gate_distance(i % 10) + r.track.length * (i / 10) as f32;
+        r.bikes[0].x = if i == 2 { 0. } else { r.gate_offset(i % 10) };
+        r.bikes[0].nitro = 0.;
+        r.skills();
+        r.skills();
+        if i == 2 {
+            assert_eq!(r.chain(), 0);
+            assert_eq!(r.bikes[0].nitro, 0.);
+        } else {
+            assert_eq!(r.bikes[0].nitro, 14.);
+        }
+    }
+    assert_eq!(r.gates(), 10);
+    assert_eq!(r.longest_chain(), 8);
+    r.reset();
+    assert_eq!((r.gates(), r.chain(), r.longest_chain()), (0, 0, 0));
+}
+
+#[test]
+fn draft_requires_alignment_and_overtaking_the_charged_target() {
+    let mut r = Race::new();
+    r.bikes[3].x = -4.;
+    for _ in 0..90 {
+        r.skills();
+    }
+    assert_eq!(r.draft(), 0.);
+    r.bikes[1].x = 0.;
+    for _ in 0..70 {
+        r.skills();
+    }
+    assert_eq!(r.draft(), 1.);
+    assert_ne!(r.bikes[0].events & DRAFT, 0);
+    r.bikes[0].nitro = 10.;
+    r.bikes[0].s = 6.;
+    r.skills();
+    r.skills();
+    assert_eq!(r.draft_passes(), 1);
+    assert_eq!(r.bikes[0].nitro, 30.);
+    r.reset();
+    assert_eq!(r.draft_passes(), 0);
+}
+
+#[test]
+fn time_trial_has_no_rivals_combat_or_pickups() {
+    let mut r = Race::new();
+    r.contest(1, 3, true);
+    let grid = r.bikes[1].s;
+    for _ in 0..500 {
+        r.advance(0.25, GAS | JAB_LEFT, ACTION);
+        assert_eq!(r.bikes[0].stamina, 100.);
+        assert_eq!(r.bikes[0].item, 0);
+        assert_eq!(r.position, 1);
+    }
+    assert_eq!(grid, r.bikes[1].s);
+    assert_eq!(r.draft_passes(), 0);
+    assert!(r.bikes[0].finish > 0.);
+    assert_eq!(r.bikes[0].finish, r.lap_time(0));
+    assert_eq!(r.lap_time(1), 0.);
+}
+
+#[test]
+fn analog_inputs_have_dead_stop_and_setup_changes_the_ride() {
+    let mut r = Race::new();
+    r.contest(0, 1, true);
+    r.axes(f32::NAN, f32::INFINITY, -1.);
+    assert_eq!(r.axes, [0.; 3]);
+    r.axes(0.42, 0.68, 0.);
+    for _ in 0..6 {
+        r.advance(0.25, 0, 0);
+    }
+    assert!(r.bikes[0].x > 0.);
+    assert!((0.41..0.43).contains(&r.bikes[0].steer));
+    r.axes(0., 1., 1.);
+    for _ in 0..5 {
+        r.advance(0.25, 0, 0);
+    }
+    assert_eq!(r.bikes[0].speed, 0.);
+    let mut speeds = [0.; 3];
+    for tune in [0, 1, 2] {
+        r.reset();
+        r.setup(tune);
+        assert_eq!(r.axes, [0.; 3]);
+        for _ in 0..10 {
+            r.advance(0.25, GAS, 0);
+        }
+        speeds[tune as usize] = r.bikes[0].speed;
+        r.setup(0);
+        assert_eq!(r.bikes[0].tune, tune);
+    }
+    assert!(speeds[1] < speeds[0] && speeds[0] < speeds[2]);
+}

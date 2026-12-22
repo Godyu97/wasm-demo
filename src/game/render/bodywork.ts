@@ -242,6 +242,22 @@ export function bodywork(
         0.009,
       );
     if (!high) continue;
+    // Carbon winglets and the inset cooling slit follow the headlight line.
+    trim.add(cowl(d, 0.312, 0.115, [
+      [-1.017, 0.869], [-0.812, 0.882], [-0.686, 0.922], [-0.855, 0.822],
+      [-0.957, 0.816],
+    ]), black);
+    paint.rod(at(0.375, 0.849, -1.004), at(0.375, 0.88, -0.811), 0.008, color);
+    leds.rod(at(0.376, 0.864, -0.92), at(0.376, 0.88, -0.811), 0.004, neon);
+    for (let k = 0; k < 3; k++) {
+      const x = 0.362 - k * 0.025;
+      trim.rod(at(x, 0.886, -0.85), at(x, 0.908, -0.74), 0.007, graphite);
+    }
+    metal.rod(at(0.134, 0.9, -1.063), at(0.134, 0.9, -1.141), 0.04, graphite, 0.032, 16);
+    metal.rod(at(0.134, 0.9, -1.142), at(0.134, 0.9, -1.148), 0.023, 0x395473, 0.023, 12);
+    // Reflective pinstripes break up the solid tail silhouette.
+    trim.rod(at(0.269, 1.017, 0.595), at(0.243, 1.077, 0.871), 0.014, black);
+    paint.rod(at(0.273, 1.038, 0.595), at(0.239, 1.092, 0.869), 0.006, 0xbfd1f9);
     for (const [y, z] of [
       [1.104, -0.696],
       [0.94, -0.729],

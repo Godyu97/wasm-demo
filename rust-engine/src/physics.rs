@@ -2,6 +2,7 @@ use crate::{DT, combat::*, track::Track};
 
 #[derive(Clone, Copy, Default)]
 pub struct Bike {
+    pub tune: u8,
     pub height: f32,
     vy: f32,
     pub s: f32,
@@ -94,7 +95,8 @@ impl Bike {
                 let (s, weapon, finish) = (self.s, self.weapon, self.finish);
                 *self = Self {
                     s,
-                    speed: 23.,
+                    tune: self.tune,
+                    speed: 27.,
                     hp: 100.,
                     stamina: 100.,
                     nitro: 55.,
@@ -106,6 +108,13 @@ impl Bike {
             }
             return;
         }
+        // Street, grip, sprint. More downforce trades straight-line speed
+        // for braking and less drift. All three share the same hard limiter.
+        let (drag_scale, brake_force, drift_scale, response) = match self.tune {
+            1 => (1.16, 32., 0.72, 15.),
+            2 => (0.85, 23., 1.18, 10.),
+            _ => (1., 26., 1., 12.),
+        };
         let p = track.at(self.s);
         let curve = p[6];
         let can_drive = self.stun <= 0.;
@@ -132,7 +141,7 @@ impl Bike {
         } else {
             0.
         };
-        self.steer += (stick - self.steer) * dt * 12.;
+        self.steer += (stick - self.steer) * dt * response;
         let v = self.speed;
         let gas = if turbo {
             1.
@@ -142,20 +151,20 @@ impl Bike {
             0.
         };
         // Combined slip: trail braking and excess lateral load reduce available grip.
-        let demand = v * v * curve.abs() / 30. + self.steer.abs() * 0.34 + input.brake * 0.34;
+        let demand = v * v * curve.abs() / 36. + self.steer.abs() * 0.22 + input.brake * 0.16;
         let drift = if self.slide > 0. {
             1.
         } else {
             ((demand - 0.88) * 1.45).clamp(0., 0.82)
         };
         self.slip += (drift - self.slip) * dt * 6.;
-        let grip = 1. - 0.77 * self.slip;
+        let grip = 1. - 0.54 * self.slip;
         let push = gas * (17.0 - 0.095 * v) + if turbo { 24. } else { 0. };
         let drag = 1.3
-            + 0.00266 * v * v
-            + self.slip * 6.
+            + 0.00266 * v * v * drag_scale
+            + self.slip * 8.
             + (if track.id == 2 { 6. } else { 9.81 }) * p[5].sin();
-        let acc = push - drag - input.brake * 26.;
+        let acc = push - drag - input.brake * brake_force;
         self.speed = (v + dt * acc).clamp(0., 83.);
         self.pitch += ((acc * 0.004).clamp(-0.09, 0.07) - self.pitch) * dt * 7.;
         let authority = (v / 11.).min(1.);
@@ -166,15 +175,19 @@ impl Bike {
         self.roll_rate += ((target - self.lean) * 86. - self.roll_rate * 14.) * dt;
         self.lean += self.roll_rate * dt;
         let counter = (self.steer - previous) * -1.45;
-        let line = self.steer * (6.4 + 0.053 * v) * authority;
-        let outward = -curve * v * v * (0.14 + 0.27 * self.slip);
+        let line = self.steer * (7.9 + 0.055 * v) * authority;
+        // Saturating lateral force keeps counter-steering effective in a
+        // hairpin. Releasing the throttle or braking buys extra line control.
+        let outward = (-curve * v * v * (0.12 + 0.13 * self.slip)).clamp(-10., 10.)
+            * (0.74 + 0.26 * gas - 0.18 * input.brake)
+            * drift_scale;
         let skid = if self.slide > 0. {
             7. * (time * 10.).sin()
         } else {
             0.
         };
-        let damping = if can_drive { 5.7 * grip } else { 1.65 };
-        self.vx += ((line + outward + skid - self.vx) * damping + counter * 60.) * dt;
+        let damping = if can_drive { 7.8 * grip } else { 1.65 };
+        self.vx += ((line + outward + skid - self.vx) * damping + counter * 32.) * dt;
         self.vx = self.vx.clamp(-16., 16.);
         self.x += self.vx * dt;
         self.yaw += ((-self.vx / (v + 8.) - counter + self.slip * 0.28 * self.steer + wobble)
@@ -205,7 +218,7 @@ impl Bike {
             self.x = dir * (track.width - 0.06);
             if intensity > 1. && self.stun <= 0. && self.speed > 3. {
                 self.events |= WALL;
-                self.damage(4. + 1.5 * intensity, -dir);
+                self.damage(3. + 1.15 * intensity, -dir);
                 self.speed *= 0.92;
             }
             self.vx = -dir * (2.5 + intensity * 0.52);

@@ -124,3 +124,8 @@ impl Bike {
         }
     }
 }
+
+pub const GATE: u32 = 4096;
+pub const DRAFT: u32 = 8192;
+pub const PASS: u32 = 16384;
+pub const LAUNCH: u32 = 32768;

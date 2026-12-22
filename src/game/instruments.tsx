@@ -1,8 +1,20 @@
 import { useEffect, useRef } from "react";
 import { Flag, Timer, Zap, HeartPulse, Flame, RotateCw } from "lucide-react";
-import { Field as F, HEADER, STRIDE, RIDERS, Simulation, names, colors } from "./simulation";
+import {
+  Field as F,
+  HEADER,
+  STRIDE,
+  RIDERS,
+  Signal,
+  Simulation,
+  names,
+  colors,
+  weapons,
+} from "./simulation";
 import { drivetrain } from "./audio";
-import type { Session } from "./session";
+import { circuits, keyName, type Session } from "./session";
+import { reference } from "./progress";
+import { weaponNames } from "./weapons";
 import type { Camera } from "three";
 import { Vector3 } from "three";
 
@@ -102,16 +114,16 @@ function Dial() {
       </svg>
       <div className="tachText flex flex-col items-center absolute">
         <div data-id="gear" className="gear">
-          3
+          1
         </div>
-        <strong data-id="speed">130</strong>
+        <strong data-id="speed">0</strong>
         <span>KM/H</span>
       </div>
     </div>
   );
 }
 
-function Course({ sim }: { sim: Simulation }) {
+export function Course({ sim, preview }: { sim: Simulation; preview?: boolean }) {
   const { road } = sim;
   let path = "";
   for (let i = 0; i < road.count; i += 5) {
@@ -126,6 +138,20 @@ function Course({ sim }: { sim: Simulation }) {
     Math.max(...x) - Math.min(...x) + 140,
     Math.max(...z) - Math.min(...z) + 140,
   ];
+  if (preview)
+    return (
+      <svg viewBox={box.join(" ")} className="routeMap" aria-hidden="true">
+        <path d={path + "Z"} fill="none" stroke="currentColor" strokeWidth="42" strokeLinejoin="round" />
+        <circle
+          cx={road.table[0]}
+          cy={road.table[2]}
+          r="64"
+          fill="#fcee0a"
+          stroke="#0b0e18"
+          strokeWidth="20"
+        />
+      </svg>
+    );
   return (
     <svg viewBox={box.join(" ")} className="minimap" aria-label="Circuit map">
       <g>
@@ -138,9 +164,23 @@ function Course({ sim }: { sim: Simulation }) {
           strokeWidth="20"
           strokeLinejoin="round"
         />
-        {names.slice(1).map((name, i) => (
-          <circle key={name} data-id={"r" + i} r="17" fill="#ff003c" stroke="#0d0c19" strokeWidth="6" />
+        {sim.gates.map((g, i) => (
+          <circle key={i} cx={road.sample(g.s, 0)} cy={road.sample(g.s, 2)} r="12" fill="#00ffcd" />
         ))}
+        <circle data-id="ghost" r="32" fill="#49ffff" stroke="#0d0c19" strokeWidth="8" opacity="0" />
+        {!sim.solo &&
+          names
+            .slice(1)
+            .map((name, i) => (
+              <circle
+                key={name}
+                data-id={"r" + i}
+                r="17"
+                fill="#ff003c"
+                stroke="#0d0c19"
+                strokeWidth="6"
+              />
+            ))}
         <path
           data-id="player"
           d="M0 -60 43 39 0 23 -43 39Z"
@@ -166,7 +206,7 @@ export function Instruments({
   onGear,
 }: {
   session: Session;
-  onGear: (weapon: number, item: number) => void;
+  onGear: (weapon: number, item: number, pad: boolean) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -174,18 +214,62 @@ export function Instruments({
     root.current!.querySelectorAll<HTMLElement>("[data-id]").forEach((el) => {
       elements[el.dataset.id!] = el;
     });
-    const sim = session.sim;
+    const sim = session.sim,
+      t = session.label.bind(session);
+    let lastLap = sim.now[HEADER + F.Lap],
+      lastPos = sim.now[1],
+      until = 0,
+      priority = 0;
+    function reward(text: string, importance: number, duration = 1.15) {
+      if (sim.now[0] < until && importance < priority) return;
+      priority = importance;
+      until = sim.now[0] + duration;
+      updateText(elements.reward, text);
+    }
     const world = new Vector3();
+    const tagX = new Float32Array(RIDERS),
+      tagY = new Float32Array(RIDERS);
+    let tagSize = 0;
+    const measure = () => {
+      if (elements.tag1) tagSize = parseFloat(getComputedStyle(elements.tag1).fontSize);
+    };
+    measure();
+    window.addEventListener("resize", measure);
     const ticks = Array.from({ length: 51 }, (_, n) => "1.63 .37 ".repeat(n) + "0 110");
     let lastWeapon = -1,
-      lastItem = -1;
+      lastItem = -1,
+      lastPad = false;
     function update(camera: Camera) {
       const s = sim.now,
         road = sim.road;
       const v = sim.value(F.Speed),
         { gear, rpm } = drivetrain(v);
       const time = s[0];
+      const left = Math.ceil(session.countdown);
+      const grid = left > 0;
+      elements.startLights.hidden = !grid && time > 0.72;
+      elements.startLights.dataset.phase = String(left);
+      updateText(elements.count, left ? String(left) : t("GO", "出发"));
+      const pad = session.pad.active,
+        touch = session.touch && !pad;
+      const nitro = pad ? "A" : touch ? "⚡" : keyName(session.config.bindings[4]);
+      const throttle = pad ? "RT" : keyName(session.config.bindings[2]);
+      updateText(
+        elements.startTip,
+        !left
+          ? ""
+          : session.armed
+            ? t("Launch ready", "弹射就绪")
+            : left > 1 && !session.profile.auto
+              ? t(
+                  "Hold " + (touch ? "gas" : throttle) + "  ·  tap " + nitro + " on 1",
+                  "按住" + (touch ? "油门" : throttle) + "　倒数到 1 时按 " + nitro,
+                )
+              : t("Tap " + nitro + " on 1 for a boost", "倒数到 1 时按 " + nitro + " 弹射起步"),
+      );
       updateText(elements.pos, String(s[1]));
+      updateText(elements.gates, sim.score + " / " + sim.gates.length * s[3]);
+      fill(elements.progress, (100 * (s[HEADER + F.Distance] % road.length)) / road.length);
       updateText(elements.lap, String(s[HEADER + F.Lap]));
       updateText(elements.timer, raceTime(time));
       updateText(elements.speed, Math.round(v * 3.6).toString());
@@ -199,9 +283,9 @@ export function Instruments({
       elements.hurt.style.opacity = String(Math.max(0, 35 - hp) * 0.012);
       const weapon = s[HEADER + F.Weapon],
         item = s[HEADER + F.Item];
-      if (weapon !== lastWeapon || item !== lastItem) {
+      if (weapon !== lastWeapon || item !== lastItem || pad !== lastPad) {
         if (lastWeapon !== -1 && weapon !== lastWeapon) {
-          elements.swap.textContent = ["FIST", "KICK", "CHAIN", "BAT"][weapon];
+          elements.swap.textContent = (session.profile.zh ? weaponNames : weapons)[weapon];
           elements.swap.animate(
             [
               { opacity: 1, transform: "translateY(8px)" },
@@ -212,7 +296,8 @@ export function Instruments({
         }
         lastItem = item;
         lastWeapon = weapon;
-        onGear(weapon, item);
+        lastPad = pad;
+        onGear(weapon, item, pad);
       }
       elements.speed.closest(".dash")!.classList.toggle("over", v * 3.6 > 200);
       const distance = s[HEADER + F.Distance];
@@ -222,88 +307,215 @@ export function Instruments({
         "transform",
         "translate(" + px + " " + pz + ") rotate(" + (-road.yaw(distance) * 180) / Math.PI + ")",
       );
-      for (let i = 1; i < RIDERS; i++) {
+      const flags = s[HEADER + F.Events];
+      const lap = s[HEADER + F.Lap];
+      if (flags & Signal.Launch) reward(t("Perfect launch", "完美起步"), 5, 1.8);
+      if (flags & Signal.Draft) reward(t("Draft boost", "尾流加速"), 2);
+      if (flags & Signal.Pass) reward(t("Slingshot  +20 N₂O", "尾流超车  +20 N₂O"), 4);
+      if (flags & Signal.Gate) reward(t("Boost gate", "加速门") + "  ×" + sim.chain, 4);
+      if (flags & Signal.Strike) reward(t("Strike", "击中对手"), 3);
+      if (s[1] < lastPos && !sim.solo)
+        reward(s[1] === 1 ? t("Race leader", "领跑") : t("Overtake", "超车"), 1, 0.75);
+      if (lap > lastLap)
+        reward(
+          (lap === s[3] ? t("Final lap", "最后一圈") : t("Lap ", "第 ") + lap) +
+            "　" +
+            raceTime(sim.stats().laps[lap - 2]),
+          6,
+          2.2,
+        );
+      lastLap = lap;
+      lastPos = s[1];
+      elements.reward.hidden = time < 0.72 || time > until;
+      const draft = sim.draft;
+      elements.draft.hidden = draft <= 0 || sim.solo;
+      fill(elements.charge, draft * 100);
+      if (sim.solo && session.ghost.length) {
+        const trace = session.ghost;
+        const delta = time - reference(trace, 1, distance * 100)(0) / 1000;
+        updateText(elements.split, (delta <= 0 ? "−" : "+") + Math.abs(delta).toFixed(3) + " s");
+        elements.split.style.color = delta <= 0 ? "#4affcf" : "#ff9860";
+        const ghostS = reference(trace, 0, time * 1000)(1) / 100;
+        elements.ghost.setAttribute("opacity", "1");
+        elements.ghost.setAttribute("cx", String(road.sample(ghostS, 0)));
+        elements.ghost.setAttribute("cy", String(road.sample(ghostS, 2)));
+      }
+      let gap = Infinity,
+        rival = 0,
+        placed = 0;
+      const width = window.innerWidth,
+        height = window.innerHeight;
+      for (let i = 1; !sim.solo && i < RIDERS; i++) {
         const n = HEADER + i * STRIDE;
         const d = s[n + F.Distance],
           ahead = road.delta(distance, d);
+        const behind = s[1] === 1;
+        const diff = (d - distance) * (behind ? -1 : 1);
+        if (diff >= 0 && diff < gap) {
+          gap = diff;
+          rival = i;
+        }
         const dot = elements["r" + (i - 1)];
         dot.setAttribute("cx", String(s[n + F.X]));
         dot.setAttribute("cy", String(s[n + F.Z]));
         const tag = elements["tag" + i];
-        if (ahead < -0.2 || ahead > 11.5 || s[n + F.Crash] > 0) {
+        if (grid || ahead < -0.3 || ahead > 13 || s[n + F.Crash] > 0 || s[n + F.Finish]) {
           tag.hidden = true;
           continue;
         }
         world.set(sim.value(F.X, i), sim.value(F.Y, i) + 1.99, sim.value(F.Z, i)).project(camera);
-        tag.hidden = Math.abs(world.x) > 0.95 || Math.abs(world.y) > 0.93;
-        tag.style.left = 50 + world.x * 50 + "%";
-        tag.style.top = 50 - world.y * 50 + "%";
-        tag.style.opacity = String(Math.min(1, (11.5 - ahead) * 0.75));
+        // Stack nearby nameplates without reading layout during the frame.
+        const x = (1 + world.x) * width * 0.5,
+          top = (1 - world.y) * height * 0.5;
+        const row = tagSize * 1.6 + 10;
+        let y = top;
+        for (let j = 0; j < placed; j++) {
+          if (Math.abs(x - tagX[j]) < tagSize * 7 && Math.abs(y - tagY[j]) < row - 0.5) {
+            y = tagY[j] - row;
+            j = -1;
+          }
+        }
+        tag.hidden = Math.abs(world.x) > 0.95 || y < height * 0.18 || top - y > row * 2.1;
+        if (tag.hidden) continue;
+        tagX[placed] = x;
+        tagY[placed++] = y;
+        tag.style.left = x + "px";
+        tag.style.top = y + "px";
+        tag.style.opacity = String(Math.min(1, (13 - ahead) * 0.75));
+        fill(elements["hp" + i], s[n + F.Health]);
+        const dx = s[n + F.Offset] - s[HEADER + F.Offset];
+        const canHit =
+          (dx / [2.1, 2.65, 3.75, 3.05][weapon]) ** 2 +
+            ((ahead + (s[n + F.Speed] - v) * [0.08, 0.15, 0.24, 0.19][weapon]) / 2.65) ** 2 <
+          1;
+        const key = elements["strike" + i];
+        key.hidden = !canHit || !!s[n + F.Shield] || s[HEADER + F.Stamina] < [12, 19, 32, 28][weapon];
+        if (!key.hidden)
+          updateText(
+            key,
+            pad
+              ? dx > 0
+                ? "RB"
+                : "LB"
+              : touch
+                ? dx > 0
+                  ? "R"
+                  : "L"
+                : keyName(session.config.bindings[dx > 0 ? 6 : 5]),
+          );
         let rank = 1;
         for (let j = 0; j < RIDERS; j++) if (s[HEADER + j * STRIDE + F.Distance] > d) rank++;
         updateText(elements["rank" + i], String(rank));
       }
+      if (!sim.solo && rival)
+        updateText(
+          elements.split,
+          names[rival] + "  " + (s[1] === 1 ? "−" : "+") + Math.round(gap) + " m",
+        );
       const countdown = s[HEADER + F.Crash];
-      const alert = countdown
-        ? "Remounting in " + Math.ceil(countdown)
-        : s[HEADER + F.Slide]
-          ? "Oil slick"
-          : s[HEADER + F.Shield] > 0
-            ? "Shielded"
+      const alert = grid
+        ? ""
+        : countdown
+          ? t("Remounting ", "重新上车 ") + Math.ceil(countdown)
+          : s[HEADER + F.Slide]
+            ? t("Oil slick", "打滑")
             : s[HEADER + F.Stun] > 0.26
-              ? "EMP hit"
-              : s[HEADER + F.Boost]
-                ? "Nitro"
-                : "";
+              ? t("EMP hit", "电磁干扰")
+              : s[HEADER + F.Shield] > 0
+                ? t("Shielded", "护盾")
+                : s[HEADER + F.Boost]
+                  ? t("Nitro", "氮气加速")
+                  : v < 4 && !session.profile.auto
+                    ? touch
+                      ? t("Hold gas", "按住油门")
+                      : t("Hold " + throttle + " to accelerate", "按住 " + throttle + " 加速")
+                    : "";
       updateText(elements.alert, alert);
-      elements.alert.classList.toggle("burning", alert === "Nitro");
+      elements.alert.classList.toggle("burning", !!s[HEADER + F.Boost]);
       updateText(
         elements.cooldown,
         s[HEADER + F.Cooldown] && item ? s[HEADER + F.Cooldown].toFixed(1) : "",
       );
     }
-    return session.subscribe(update);
+    const unsubscribe = session.subscribe(update);
+    return () => {
+      window.removeEventListener("resize", measure);
+      unsubscribe();
+    };
   }, [session, onGear]);
+  const t = session.label.bind(session),
+    solo = session.sim.solo;
   return (
     <div ref={root} className="absolute inset-0 pointer-events-none">
       <div className="hurt absolute inset-0" data-id="hurt" />
       <div className="swap" data-id="swap" />
+      <div className="startLights" data-id="startLights" data-phase="3">
+        <span>
+          {session.event === "cup" ? "NEON CUP　/　0" + (session.round + 1) : circuits[session.track]}
+        </span>
+        <strong data-id="count">3</strong>
+        <div className="lightRail">
+          <i />
+          <i />
+          <i />
+        </div>
+      </div>
+      <b className="startTip" data-id="startTip" />
+      <div className="skillToast" data-id="reward" hidden />
+      <div className="draft" data-id="draft" hidden>
+        {t("Draft", "尾流")}
+        <span>
+          <i data-id="charge" />
+        </span>
+      </div>
       <div className="raceStats absolute">
         <div className="flex">
-          <div>
+          <div hidden={solo}>
             <small>
               <Flag size={15} fill="currentColor" />
-              Position
+              {t("Position", "排名")}
             </small>
             <strong data-id="pos">8</strong>
             <i>/ 8</i>
           </div>
-          <div className="split" />
+          <div className="split" hidden={solo} />
           <div>
             <small>
               <RotateCw size={15} />
-              Lap
+              {solo ? t("Time trial", "计时挑战") : t("Lap", "圈数")}
             </small>
             <strong data-id="lap">1</strong>
-            <i>/ 3</i>
+            <i>/ {session.sim.now[3]}</i>
           </div>
+        </div>
+        <div className="lapProgress">
+          <i data-id="progress" />
         </div>
         <div className="lapTime flex items-center">
           <Timer size={17} />
           <span data-id="timer">00:00.000</span>
         </div>
+        <div className="timing" data-id="split">
+          {solo && !session.ghost.length ? t("Set a ghost", "刷新影子") : ""}
+        </div>
+      </div>
+      <div className="gateCount">
+        <Zap /> <span data-id="gates" />
       </div>
       <Course sim={session.sim} />
-      {names.slice(1).map((name, j) => (
-        <div hidden key={name} data-id={"tag" + (j + 1)} className="rival absolute">
-          <div>
-            <b style={{ background: colors[j + 1] }} data-id={"rank" + (j + 1)}>
-              {7 - j}
-            </b>
-            <em>{name}</em>
+      {!solo &&
+        names.slice(1).map((name, j) => (
+          <div hidden key={name} data-id={"tag" + (j + 1)} className="rival absolute">
+            <div>
+              <b style={{ background: colors[j + 1] }} data-id={"rank" + (j + 1)}>
+                {7 - j}
+              </b>
+              <em>{name}</em>
+              <kbd hidden data-id={"strike" + (j + 1)} />
+              <i data-id={"hp" + (j + 1)} />
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
       <div className="vitals absolute flex flex-col">
         <div className="statRow life">
           <HeartPulse />

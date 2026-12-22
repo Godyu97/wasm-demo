@@ -1,9 +1,11 @@
 mod ai;
+mod challenge;
 mod combat;
 mod items;
 mod physics;
 mod track;
 
+use challenge::{Challenge, GATES, RADIUS};
 use combat::*;
 use items::*;
 use physics::{Bike, Input};
@@ -25,11 +27,19 @@ const JAB_LEFT: u32 = 32;
 const JAB_RIGHT: u32 = 64;
 const SWITCH: u32 = 128;
 const ACTION: u32 = 256;
+const START_BOOST: u32 = 512;
 
 #[wasm_bindgen]
 pub struct Race {
     track: Track,
     weapon: usize,
+    level: u8,
+    solo: bool,
+    standing: bool,
+    axes: [f32; 3],
+    tune: u8,
+    lap_count: usize,
+    challenge: Challenge,
     laps: [f32; LAPS],
     peak: f32,
     kos: u32,
@@ -59,6 +69,13 @@ impl Race {
         let mut r = Self {
             track: Track::new(0),
             weapon: 0,
+            level: 1,
+            solo: false,
+            standing: false,
+            axes: [0.; 3],
+            tune: 0,
+            lap_count: LAPS,
+            challenge: Challenge::default(),
             laps: [0.; LAPS],
             peak: 0.,
             kos: 0,
@@ -84,6 +101,62 @@ impl Race {
         self.weapon = weapon_id as usize % MOVES.len();
         self.reset();
     }
+    // The browser selects a standing start after configuring the circuit.
+    // configure() alone still supports the original rolling-start replays.
+    pub fn contest(&mut self, level: u8, laps: usize, solo: bool) {
+        self.level = level.min(2);
+        self.solo = solo;
+        self.standing = true;
+        self.lap_count = if solo { 1 } else { laps.clamp(1, LAPS) };
+        self.reset();
+    }
+    // Setup is locked after the first physics tick.
+    pub fn setup(&mut self, tune: u8) {
+        if self.ticks == 0 {
+            self.tune = tune.min(2);
+            self.bikes[0].tune = self.tune;
+        }
+    }
+    pub fn axes(&mut self, steer: f32, throttle: f32, brake: f32) {
+        let valid = |v: f32, min: f32| if v.is_finite() { v.clamp(min, 1.) } else { 0. };
+        self.axes = [valid(steer, -1.), valid(throttle, 0.), valid(brake, 0.)];
+    }
+    pub fn gate_count(&self) -> usize {
+        GATES[self.track.id as usize].len()
+    }
+    pub fn gate_distance(&self, index: usize) -> f32 {
+        GATES[self.track.id as usize]
+            .get(index)
+            .copied()
+            .unwrap_or_default()
+            .0
+    }
+    pub fn gate_offset(&self, index: usize) -> f32 {
+        GATES[self.track.id as usize]
+            .get(index)
+            .copied()
+            .unwrap_or_default()
+            .1
+    }
+    pub fn gate_radius(&self) -> f32 {
+        RADIUS
+    }
+    pub fn gates(&self) -> u32 {
+        self.challenge.gates
+    }
+    pub fn chain(&self) -> u32 {
+        self.challenge.chain
+    }
+    pub fn longest_chain(&self) -> u32 {
+        self.challenge.longest
+    }
+    pub fn draft(&self) -> f32 {
+        self.challenge.charge
+    }
+    pub fn draft_passes(&self) -> u32 {
+        self.challenge.passes
+    }
+
     pub fn lap_time(&self, index: usize) -> f32 {
         self.laps.get(index).copied().unwrap_or_default()
     }
@@ -96,6 +169,14 @@ impl Race {
     pub fn reset(&mut self) {
         self.bikes = std::array::from_fn(Bike::grid);
         self.bikes[0].weapon = self.weapon;
+        self.bikes[0].tune = self.tune;
+        self.axes = [0.; 3];
+        self.challenge = Challenge::default();
+        if self.standing {
+            for b in &mut self.bikes {
+                b.speed = 0.;
+            }
+        }
         self.laps.fill(0.);
         self.kos = 0;
         self.peak = self.bikes[0].speed;
@@ -107,7 +188,7 @@ impl Race {
         });
         self.oil.fill(Slick::default());
         self.ticks = 0;
-        self.position = N;
+        self.position = if self.solo { 1 } else { N };
         self.freeze = 0.;
         self.touching.fill(0);
         self.remainder = 0.;
@@ -174,11 +255,31 @@ impl Race {
         self.ticks += 1;
         let time = self.ticks as f32 * DT;
         let old = self.bikes;
-        for i in 0..N {
+        if self.standing
+            && self.ticks == 1
+            && keys & START_BOOST != 0
+            && keys & BRAKE == 0
+            && self.axes[2] == 0.
+        {
+            self.bikes[0].turbo = 0.85;
+            self.bikes[0].events |= LAUNCH;
+        }
+        for i in 0..if self.solo { 1 } else { N } {
+            if old[i].finish > 0. {
+                continue;
+            }
             let ai = if i == 0 {
                 None
             } else {
-                Some(ai::pilot(i, &old, &self.track, &self.oil, time))
+                Some(ai::pilot(
+                    i,
+                    &old,
+                    &self.track,
+                    &self.oil,
+                    time,
+                    self.level,
+                    self.standing,
+                ))
             };
             if ai.as_ref().map_or(keys & ACTION != 0, |a| a.use_item) {
                 self.deploy(i);
@@ -191,39 +292,52 @@ impl Race {
                 }
                 a.drive
             } else {
-                if keys & SWITCH != 0 && b.attack_side == 0. {
+                if !self.solo && keys & SWITCH != 0 && b.attack_side == 0. {
                     b.weapon = (b.weapon + 1) % 4;
                 }
-                if keys & (JAB_LEFT | JAB_RIGHT) != 0 {
+                if !self.solo && keys & (JAB_LEFT | JAB_RIGHT) != 0 {
                     b.attack(if keys & JAB_LEFT != 0 { -1. } else { 1. });
                 }
                 let held = |bit| if keys & bit != 0 { 1. } else { 0. };
+                let brake = self.axes[2].max(held(BRAKE));
                 Input {
-                    steer: held(RIGHT) - held(LEFT),
-                    gas: held(GAS) * (1. - held(BRAKE)),
-                    brake: held(BRAKE),
+                    steer: if keys & (LEFT | RIGHT) != 0 {
+                        held(RIGHT) - held(LEFT)
+                    } else {
+                        self.axes[0]
+                    },
+                    gas: self.axes[1].max(held(GAS)) * (1. - brake),
+                    brake,
                     boost: keys & NITRO != 0,
                 }
             };
+            if i != 0 && self.standing && self.level > 0 && old[0].s - b.s > 5. {
+                // Faster rivals recharge more quickly in pursuit.
+                b.nitro = (b.nitro + DT * (self.level as f32 * 3.)).min(100.);
+            }
             b.fight();
             b.integrate(&self.track, input, time);
             if i == 0 {
                 self.peak = self.peak.max(b.speed);
                 let lap = (old[0].s / self.track.length) as usize;
-                if lap < LAPS && b.s >= self.track.length * (lap + 1) as f32 {
+                if lap < self.lap_count && b.s >= self.track.length * (lap + 1) as f32 {
                     self.laps[lap] = time - self.laps[..lap].iter().sum::<f32>();
                 }
             }
-            if b.s >= self.track.length * LAPS as f32 && b.finish == 0. {
+            if b.s >= self.track.length * self.lap_count as f32 && b.finish == 0. {
                 b.finish = time;
             }
+        }
+        self.skills();
+        if self.solo {
+            return;
         }
         self.contacts();
         self.pickups();
         let player = self.bikes[0];
         self.position = 1 + self.bikes[1..]
             .iter()
-            .filter(|b| b.finish > 0. || b.s > player.s)
+            .filter(|b| b.finish > 0. && b.finish != player.finish || b.s > player.s)
             .count();
     }
 
@@ -232,7 +346,7 @@ impl Race {
         // impulse doesn't cause a fresh burst of sparks on every tick.
         let mut touching = [0u8; N];
         for (i, row) in touching.iter_mut().enumerate() {
-            if self.bikes[i].crash > 0. {
+            if self.bikes[i].crash > 0. || self.bikes[i].finish > 0. {
                 continue;
             }
             for j in 0..N {
@@ -241,7 +355,7 @@ impl Race {
                 }
                 let a = self.bikes[i];
                 let b = &mut self.bikes[j];
-                if b.crash > 0. {
+                if b.crash > 0. || b.finish > 0. {
                     continue;
                 }
                 let dz = self.track.delta(a.s, b.s);
@@ -306,7 +420,7 @@ impl Race {
             self.ticks as f32 * DT,
             self.position as f32,
             self.track.length,
-            LAPS as f32,
+            self.lap_count as f32,
             self.bikes[0].finish,
             BOXES as f32,
             self.freeze,
@@ -347,7 +461,7 @@ impl Race {
                 b.shield,
                 b.steer,
                 b.slide,
-                (1. + (b.s / self.track.length).floor()).min(LAPS as f32),
+                (1. + (b.s / self.track.length).floor()).min(self.lap_count as f32),
                 b.finish,
                 b.pitch,
             ]);

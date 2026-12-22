@@ -4,7 +4,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { Session, paint, neon } from "../session";
 import { finishes, motorcycle } from "./motorcycle";
-import { Parts, random, texture, disposeTree } from "./geometry";
+import { Parts, random, radial, texture, disposeTree } from "./geometry";
 
 export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Artwork) {
   const rng = random(211),
@@ -15,12 +15,30 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
   room.dispose();
   gen.dispose();
   scene.environment = env.texture;
-  scene.environmentIntensity = 0.63;
+  scene.environmentIntensity = 0.48;
   scene.background = new T.Color(0x121632);
   scene.fog = new T.FogExp2(0x091026, 0.048);
   const bike = motorcycle(0, finishes(), paint[c.body], neon[c.lights]);
   bike.flames.visible = false;
-  bike.root.rotation.y = -1.05;
+  bike.root.rotation.y = 2.22;
+  // Contact patches stay under the wheels when the turntable rotates.
+  const patch = new T.MeshBasicMaterial({
+    map: radial("#000000"), transparent: true, opacity: 0.94, depthWrite: false,
+  });
+  for (const z of [-0.79, 0.79]) {
+    const shadow = new T.Mesh(new T.PlaneGeometry(0.61, 0.92), patch);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(0, 0.009, z);
+    bike.root.add(shadow);
+  }
+  const wash = new T.Mesh(new T.PlaneGeometry(1.65, 2.2), new T.MeshBasicMaterial({
+    map: radial(neon[c.lights]), transparent: true, opacity: 0.24, depthWrite: false,
+    blending: T.AdditiveBlending,
+  }));
+  wash.rotation.x = -Math.PI / 2;
+  wash.position.y = 0.015;
+  bike.root.add(wash);
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const beams = new Parts(),
     cyan = new Parts(),
     red = new Parts();
@@ -33,6 +51,14 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
     for (let j = 0; j < 5; j++) beams.box([x, 0.35 + j * 0.76, -5.7], [0.29, 0.04, 0.25], 0x424355);
     for (let j = 0; j < 4; j++)
       red.box([x + 0.45 + j * 0.13, 0.42, -5], [0.055, 0.3, 0.05], pink, [0, 0, -0.38]);
+  }
+  for (const [x, d] of [[-3.42, 1], [2.31, -1]]) {
+    for (let i = 0; i < 2; i++) {
+      const foot = x + d * (0.4 + 0.18 * i);
+      const top = foot + d * 1.24;
+      beams.rod([foot, 0.2, -4.29], [top, 4, -4.29], 0.075, 0x12172a, 0.075, 6);
+      (d > 0 ? cyan : red).rod([foot, 0.2, -4.2], [top, 4, -4.2], 0.019, d > 0 ? ice : pink);
+    }
   }
   for (const y of [0.21, 0.32, 3.48, 3.66, 3.9]) {
     beams.rod([-13, y, -5.42], [13, y, -5.42], 0.054, 0x374556);
@@ -64,7 +90,7 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
     new T.PlaneGeometry(1.66, 1.66),
     new T.MeshBasicMaterial({ map: sign, transparent: true, opacity: 0.52 }),
   );
-  panel.position.set(2.15, 1.95, -4.65);
+  panel.position.set(2.26, 1.85, -4.65);
   const harbour = new T.Mesh(
     new T.PlaneGeometry(26, 13),
     new T.MeshBasicMaterial({ map: art.map("harbour"), fog: false, color: 0xb5c7e4 }),
@@ -140,9 +166,9 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
     bike.root,
   );
   for (const [x, y, z, col, p] of [
-    [-2.1, 2.25, -1.6, ice, 9],
-    [2.1, 1.7, -1.7, pink, 11],
-    [0.5, 3.1, 1.6, 0xf3f6ff, 13],
+    [-1.85, 2.0, -1.45, ice, 15],
+    [1.7, 1.35, -1.4, pink, 17],
+    [0.5, 3.1, 1.6, 0xf3f6ff, 10],
   ]) {
     const light = new T.PointLight(col, p, 8);
     light.position.set(x, y, z);
@@ -197,22 +223,24 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
   let t = 0;
   return {
     frame(camera: T.PerspectiveCamera, dt: number) {
-      t += dt;
+      if (!reducedMotion.matches) t += dt;
       drops.position.y = -((t * 4) % 4);
       const tracks = s.mode === "tracks",
         detail = s.mode === "garage",
-        mobile = camera.aspect < 0.81;
+        mobile = camera.aspect < 0.8;
       rack.visible = detail;
       bike.root.visible = !tracks;
       map.visible = tracks;
       map.rotation.y = t * 0.15;
-      bike.root.rotation.y = detail ? s.angle + 2.13 : 2.13 + 0.125 * Math.sin(t * 0.27);
+      const angle = 2.22 + s.angle + (detail ? 0 : 0.14 * Math.sin(t * 0.29));
+      bike.root.rotation.y = angle;
+      wash.material.opacity = 0.32 + 0.055 * Math.cos(t * 2.45);
       bike.chassis.position.y = 0.002 * Math.sin(38 * t);
-      camera.fov = 36;
-      const radius = mobile ? 4.0 / camera.aspect : Math.max(3.4, 5.85 / camera.aspect);
+      camera.fov = 34;
+      const radius = mobile ? 4.16 / camera.aspect : Math.max(3.67, 6.23 / camera.aspect);
       const k = 1 - Math.exp(-dt * 7);
       camera.position.lerp(
-        destination.set(0, tracks ? 3.6 : detail ? 1.48 : 1.05, radius * (detail ? 1.18 : 1)),
+        destination.set(0, tracks ? 3.6 : detail ? 1.48 : 0.975, radius * (detail ? 1.18 : 1)),
         t > 0 ? k : 1,
       );
       camera.lookAt(0, 0.69, 0);
@@ -221,7 +249,7 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
         mobile ? 0 : detail || tracks ? -205 : -170,
         t > 0 ? k : 1,
       );
-      vertical = T.MathUtils.lerp(vertical, mobile ? (detail || tracks ? 235 : 152) : 10, t > 0 ? k : 1);
+      vertical = T.MathUtils.lerp(vertical, mobile ? (detail || tracks ? 303 : 142) : 10, t > 0 ? k : 1);
       camera.setViewOffset(
         1000 * camera.aspect,
         1000,

@@ -18,10 +18,12 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
   const stage = useRef<ReturnType<typeof buildScene> | null>(null);
   const lens = useMemo(() => new Lens(), []);
   const art = useMemo(() => new Artwork(), []);
-  const { track, body, lights, quality: cap } = session.config,
+  const { body, lights, quality: cap } = session.config,
+    track = session.track,
     showroom = session.showroom;
   const [penalty, setPenalty] = useState(0);
-  const tier = Math.max(0, cap - penalty);
+  const still = showroom || session.mode === "finished";
+  const tier = still ? cap : Math.max(0, cap - penalty);
   const maxDpr = [0.85, 1, 1.35, 1.75][tier];
   const performanceWindow = useRef({
     elapsed: 0,
@@ -33,9 +35,9 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
   });
   useEffect(() => {
     const monitor = performanceWindow.current;
-    monitor.dpr = Math.min(window.devicePixelRatio, maxDpr, penalty ? monitor.dpr : Infinity);
+    monitor.dpr = Math.min(window.devicePixelRatio, maxDpr, penalty && !still ? monitor.dpr : Infinity);
     setDpr(monitor.dpr);
-  }, [maxDpr, penalty, setDpr]);
+  }, [maxDpr, penalty, setDpr, still]);
   useEffect(() => {
     const prior = gl.info.autoReset;
     Object.assign(gl.info, { autoReset: false });
@@ -62,7 +64,8 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
     };
   }, [session, gl, scene, lens, showroom, track, body, lights, art]);
   useFrame(({ camera }, dt) => {
-    if (!stage.current || session.showroom !== showroom) return;
+    session.pad.poll(session);
+    if (!stage.current || session.showroom !== showroom || session.track !== track) return;
     gl.domElement.setAttribute("data-calls", String(gl.info.render.calls));
     gl.info.reset();
     session.quality(tier);
@@ -108,7 +111,7 @@ function Track({ session, ready }: { session: Session; ready: () => void }) {
   return (
     <>
       <PerspectiveCamera makeDefault fov={54} near={0.08} far={2300} />
-      <EffectComposer multisampling={showroom && tier > 0 ? 4 : 0}>
+      <EffectComposer multisampling={still && tier > 0 ? 4 : 0}>
         <primitive object={lens} />
         <Bloom
           mipmapBlur

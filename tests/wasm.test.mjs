@@ -110,3 +110,81 @@ test("Configured races retain their layout, finish all circuits and reset teleme
     race.free();
   }
 });
+
+test("A solo run can chain gates and cannot interact with grid riders", () => {
+  const race = new Race();
+  try {
+    race.configure(0, 2);
+    race.contest(1, 3, true);
+    race.setup(1);
+    const views = [0, 1].map(
+      (i) =>
+        new Float32Array(memory.buffer, race.state_ptr() + i * race.state_size() * 4, race.state_size()),
+    );
+    let s = views[race.current()];
+    assert.equal(s[1], 1);
+    assert.equal(s[3], 1);
+    assert.equal(s[HEADER + 8], 0);
+    assert.equal(race.gate_count(), 10);
+    assert.equal(race.gate_radius().toFixed(1), "1.8");
+    const rivalS = s[HEADER + STRIDE + 9];
+    race.advance(1 / 60, 4, 512);
+    assert.ok(views[race.current()][HEADER + 24] & 32768);
+    let gate = 0,
+      hits = 0;
+    for (let i = 0; i < 6000 && !s[4]; i++) {
+      s = views[race.current()];
+      if (gate < race.gate_count() && s[HEADER + 9] >= race.gate_distance(gate)) gate++;
+      const offset = race.gate_offset(gate) - s[HEADER + 10];
+      race.axes(offset * 0.5 - s[HEADER + 11] * 0.08, 1, 0);
+      race.advance(1 / 60, 32 | 64, 256);
+      if (views[race.current()][HEADER + 24] & 4096) hits++;
+    }
+    assert.ok(s[4] > 0);
+    assert.equal(s[HEADER + STRIDE + 9], rivalS);
+    assert.equal(s[HEADER + 14], 100);
+    assert.equal(s[HEADER + 20], 0);
+    assert.equal(race.draft_passes(), 0);
+    assert.equal(hits, race.gates());
+    assert.ok(hits >= 6);
+    assert.ok(race.longest_chain() >= 3);
+    race.reset();
+    assert.equal(race.gates(), 0);
+    assert.equal(race.chain(), 0);
+  } finally {
+    race.free();
+  }
+});
+
+test("A standing-start cup race stops after exactly two laps on every route", () => {
+  const race = new Race();
+  try {
+    for (let id = 0; id < 3; id++) {
+      race.configure(id, 3);
+      race.contest(id, 2, false);
+      race.setup(id);
+      const read = () =>
+        new Float32Array(
+          memory.buffer,
+          race.state_ptr() + race.current() * race.state_size() * 4,
+          race.state_size(),
+        );
+      let state = read();
+      assert.equal(state[3], 2);
+      assert.equal(state[1], 8);
+      for (let i = 0; i < 1800 && !state[4]; i++) {
+        race.axes(-state[HEADER + 10] * 0.45, 1, 0);
+        race.advance(0.125, 16, 256);
+        state = read();
+      }
+      assert.ok(state[4] > 0);
+      assert.ok(Math.abs(state[4] - race.lap_time(0) - race.lap_time(1)) < 0.001);
+      assert.equal(race.lap_time(2), 0);
+      assert.ok(state.every(Number.isFinite));
+      assert.ok(state[1] >= 1 && state[1] <= RIDERS);
+      assert.ok(race.gates() <= 20);
+    }
+  } finally {
+    race.free();
+  }
+});

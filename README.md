@@ -1,6 +1,14 @@
 # MotoRush — Neon Overdrive
 
-Race seven rivals over three laps. Start with **Quick race** or hold **W**. Pick a route in **Track select**, then drag the bike in **Garage** to preview six paint finishes, six neon colors and four starting weapons. Steering controls your line relative to the circuit. Time your strikes as rivals draw alongside.
+Hold **W** to start a quick race against seven rivals. Tap **K** when the countdown shows **1** for a launch boost. Follow the turquoise arrows and brake when they turn orange. Each of the ten gates per lap repairs the bike and adds nitro. Consecutive gates extend the boost. Follow a rival closely until the draft meter fills, then pull out and pass them within 2.4 seconds to earn another boost.
+
+| Event | How to play |
+| --- | --- |
+| Quick race | Start with one lap on Street difficulty. Open **Track select** to choose one to three laps and Street, Pro or Elite rivals. |
+| Neon Cup | Race two laps on each circuit. Points from first to eighth are 15, 12, 10, 8, 6, 4, 2 and 1. The most recent finish breaks ties. Resume between rounds at the same difficulty. A top-three overall finish unlocks Solar gold paint. |
+| Time trial | Run one solo lap without rivals or pickups. Aim for bronze, silver or gold. Your best run becomes a ghost on the next attempt. The live gap compares elapsed times at the same distance. |
+
+Drag the bike in **Garage** to preview the paint and lights. Choose a starting weapon and a setup. **Grip** improves braking and cornering, **Sprint** favors straight-line speed and **Balanced** combines both. Use the language button at the top right to switch between English and Simplified Chinese.
 
 | Circuit | Length | Racing line |
 | --- | ---: | --- |
@@ -8,7 +16,7 @@ Race seven rivals over three laps. Start with **Quick race** or hold **W**. Pick
 | Neo-Kowloon Megaway | 3.20 km | Brake before tight turns and tunnel entrances. |
 | Orbital Spire Circuit | 3.80 km | Nitro over a crest extends the jump. Steering is reduced until touchdown. |
 
-Pause to inspect the speed trace, peak speed, completed laps and knockdowns. A finishing blow with a weapon or EMP counts as a knockdown. Finishing a race saves the best lap and total time for that route. Settings, bike colors and loadout stay in this browser under `motorush.v1`. Private sessions without writable storage keep them in memory.
+Pause to inspect the speed trace, peak speed, completed laps, gates, passes and knockdowns. A finishing blow with a weapon or EMP counts as a knockdown. The browser keeps the original settings and three-lap records in `motorush.v1`, progress and other records in `motorush.series.v1`, and each circuit's ghost in `motorush.ghost.v1.<trackId>`. If storage is unavailable the game keeps progress in memory for this session.
 
 ## Run locally
 
@@ -24,7 +32,7 @@ cargo install wasm-pack --locked
 pnpm build:wasm && pnpm dev
 ```
 
-Open [localhost:3456](http://localhost:3456) or the local URL printed by Next.js. Rebuild the WASM module after changing the Rust sources. The generated bindings and binary are included in `src/engine`, so a frontend-only session can start with `pnpm dev`.
+Open [MotoRush](http://127.0.0.1:3456/) or the local URL printed by Next.js. Rebuild the WASM module after changing the Rust sources. The generated bindings and binary are included in `src/engine`, so a frontend-only session can start with `pnpm dev`.
 
 ## Controls
 
@@ -40,7 +48,9 @@ Open [localhost:3456](http://localhost:3456) or the local URL printed by Next.js
 | Open controls / toggle sound | H / M |
 | Start or race again | Enter or the on-screen button |
 
-On touchscreens, tap **Quick race**, then hold **Gas**. The circular controls support simultaneous steering, throttle and attacks. Tap the weapon and item slots to switch or use them. Sound starts on user interaction.
+Touchscreens start with automatic throttle. Tap the lightning bolt on **1** to launch. The circular controls support simultaneous steering, braking and attacks. Tap the weapon and item slots to switch or use them. **Settings** lets you switch to a manual throttle and toggle the racing line.
+
+On a standard gamepad, use the D-pad to move through buttons, **A** to select and **B** to go back. Steer with the left stick, accelerate with **RT** and brake with **LT**. **A** boosts, **LB** and **RB** attack, **X** uses the pickup and **Y** switches weapons. Press **Start** to pause or resume.
 
 The red bar shows health, amber shows stamina, and blue shows nitro. A crash briefly dismounts the rider before automatic recovery. Attacks cost stamina, which recovers between swings. Shift your weight into corners to counter outward drift. Input follows the local track direction, so you control the line while the bike follows the circuit.
 
@@ -86,6 +96,7 @@ The chase camera looks into corners and banks with the rider. Nitro widens the v
 │       ├── track.rs        Closed Catmull–Rom circuit, distance and curvature
 │       ├── physics.rs      Steering, suspension pitch, tire slip and nitro
 │       ├── combat.rs       Move timing, directional hitboxes and damage
+│       ├── challenge.rs    Gate chains, drafting and slingshot passes
 │       ├── items.rs        Collectibles, oil and area effects
 │       ├── ai.rs           Passing, avoidance, attacks and pacing
 │       └── tests.rs        Native simulation tests
@@ -107,13 +118,18 @@ The chase camera looks into corners and banks with the rider. Nitro widens the v
 │   │   ├── Game.tsx        Client lifecycle and pointer input
 │   │   ├── simulation.ts   Typed memory views and pose interpolation
 │   │   ├── session.ts      Controls and race lifecycle
+│   │   ├── progress.ts     Cup scoring, medals, save validation and ghost playback
+│   │   ├── gamepad.ts      Menu navigation, analog steering and triggers
 │   │   ├── audio.ts        Oscillators, filters, noise and effects
 │   │   ├── Viewport.tsx    React Three Fiber canvas and post-processing
-│   │   ├── Hud.tsx         Menus, loadout and controls
+│   │   ├── Hud.tsx         Loadout and touch controls
+│   │   ├── menus.tsx       Bilingual menus, garage and results
+│   │   ├── weapons.tsx     Weapon and pickup labels and icons
 │   │   ├── instruments.tsx Map, tags, telemetry and gauges
 │   │   ├── game.css        Responsive HUD styling
 │   │   └── render/
 │   │       ├── scene.ts    Race scene and animation clock
+│   │       ├── line.ts     Racing line, boost gates and ghost rendering
 │   │       ├── chase.ts    Bend preview, bank, boost and landing response
 │   │       ├── art.ts      Stage texture loading, decoded image cache and fallbacks
 │   │       ├── garage.ts   Showroom and holographic circuit preview
@@ -133,6 +149,7 @@ The chase camera looks into corners and banks with the rider. Nitro widens the v
 │   ├── lib/                Existing lab loader
 │   └── wasm/               Existing lab WASM module
 ├── tests/wasm.test.mjs
+├── tests/progress.test.mjs
 ├── docs/moto-art.md       Art direction, asset credits and generation prompts
 ├── docs/wasm-lab.md
 ├── public/moto/            Local WebP textures for the garage and races
@@ -143,7 +160,7 @@ The chase camera looks into corners and banks with the rider. Nitro widens the v
 
 The Rust engine advances in 1/120 s steps. A single call to `Race.advance` supplies elapsed seconds, held inputs and newly pressed inputs. It latches short presses across sub-tick frames, limits catch-up to 250 ms, and returns a fractional tick for interpolation. The game pauses when the page loses focus.
 
-Call `Race.configure(trackId, weaponId)` before a race. Track IDs follow the table above starting at zero. Rebind both views and the road table after changing circuits. `reset()` preserves the configured track and weapon. Read `lap_time(index)` in seconds (zero-based), `top_speed()` in m/s and `knockdowns()` for telemetry.
+Call `Race.configure(trackId, weaponId)`, `setup(tune)` and `contest(level, laps, solo)` before a race. Track IDs follow the table above starting at zero. A fresh instance using only `configure` supports the original rolling start. `contest` selects a standing start and forces solo races to one lap. `axes(steer, throttle, brake)` accepts signed steering and unsigned trigger values. Rebind both views and the road table after changing circuits. `reset()` keeps the race rules, setup, track and weapon. Read `lap_time(index)` in seconds (zero-based), `top_speed()` in m/s and `knockdowns()` for telemetry.
 
 The two alternating snapshots live in WASM linear memory. `state_ptr()` returns a byte offset, `state_size()` counts floats **per snapshot**, and `current()` selects the newest view. Both views remain valid across resets. The client rebinds them if memory grows and releases the Rust instance when the page unmounts.
 
@@ -158,6 +175,8 @@ The bike field order is defined in `Field` in `src/game/simulation.ts` and writt
 
 The event mask includes `BumpLeft` (1024) and `BumpRight` (2048). They indicate the contact side on each bike when riders close at speed. Sustained contact emits once per pair until the riders separate. These cosmetic events leave health and hit-stop unchanged.
 
+`Gate` (4096), `Draft` (8192), `Pass` (16384) and `Launch` (32768) trigger the HUD and audio cues. The line, map and gate visuals read gate locations from the Rust course definitions.
+
 The bikes and circuits combine procedural geometry and Canvas graphics with locally bundled WebP textures. The garage preloads the selected circuit. See the [art direction, sources and prompts](docs/moto-art.md) for details. Audio is synthesized in the browser. The HUD uses Tailwind, locally bundled Barlow fonts and Lucide icons. The post-processing chain uses ACES filmic tone mapping, multiscale bloom, a vignette, radial speed blur and impact color separation. The canvas adjusts its internal resolution under load. The DOM HUD stays at display resolution.
 
 ## Verification
@@ -166,14 +185,15 @@ The bikes and circuits combine procedural geometry and Canvas graphics with loca
 pnpm test:engine
 pnpm build:wasm
 pnpm test:wasm
+node --test tests/progress.test.mjs
 pnpm lint
 pnpm build
 pnpm start
 ```
 
-The tests cover fixed-step consistency, short inputs, attack timing, hit-stop, items, recovery, contiguous memory views, unit quaternions and a winning race replay. Frame rate depends on screen resolution, browser refresh rate and GPU. The 120 Hz simulation rate is independent of the display rate.
+The tests cover fixed-step consistency, short inputs, attack timing, hit-stop, items, recovery, contiguous memory views, unit quaternions and a winning race replay. They also check standing starts, analog inputs, vehicle setups, gate chains, drafting, solo and cup rules, save recovery, scoring, medals and ghost interpolation. The 120 Hz simulation rate is independent of the display rate.
 
-The previous lab and arena remain available at [the lab](http://localhost:3456/lab) and [the arena](http://localhost:3456/arena). Use `pnpm build:lab` to rebuild their separate module. See [WASM lab documentation](docs/wasm-lab.md).
+The previous lab and arena remain available at [the lab](http://127.0.0.1:3456/lab) and [the arena](http://127.0.0.1:3456/arena). Use `pnpm build:lab` to rebuild their separate module. See [WASM lab documentation](docs/wasm-lab.md).
 
 ### Browser measurements before the texture update
 
@@ -187,7 +207,7 @@ Production build, headless Chrome with ANGLE Vulkan on Intel UHD 770 (RPL-S), 19
 
 These initial runs preceded the final road geometry culling and jump tuning. A second 60-second Orbital Spire run after those changes measured 56.8 FPS, 20.4 ms P95, 44–76 calls and a final width of 1401 px. The observed draw counts met the sub-100 budget. Sustained 60 FPS remains a target. Mobile touch layouts were exercised in Chrome emulation. Physical phones and high-refresh discrete GPUs still need measurements.
 
-To repeat the sample, launch the production build, select a route and hold the controls above. Inspect the WebGL renderer to confirm hardware acceleration. Run the following in the browser console and return focus to the game before the five-second warmup ends.
+To repeat the sample, launch the production build, select a route with three laps and hold the controls above. Inspect the WebGL renderer to confirm hardware acceleration. Run the following in the browser console and return focus to the game before the five-second warmup ends.
 
 ```js
 setTimeout(async () => {

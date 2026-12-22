@@ -368,5 +368,6 @@ export function jacket(index: number, mat: Finishes, color: string) {
   const leather = mat.leather.clone();
   leather.vertexColors = false;
   leather.map = map;
+  leather.userData.jersey = true;
   return new T.Mesh(geo, leather);
 }

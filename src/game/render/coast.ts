@@ -233,7 +233,8 @@ export function coast(road: Road, id: number, art: Artwork) {
   for (let i = 0; i < 1000; i++)
     rain.setMatrixAt(i, matrix.makeTranslation(rng() * 48 - 24, rng() * 26, rng() * 48 - 24));
   if (id === 2) root.add(rain);
-  root.add(finishLine(road));
+  const gantry = finishLine(road);
+  root.add(gantry);
   const groups = new Map<T.BufferGeometry, { source: T.Mesh; entries: { s: number; m: T.Matrix4 }[] }>();
   function add(obj: T.Object3D, s: number) {
     obj.updateMatrixWorld();
@@ -449,6 +450,7 @@ export function coast(road: Road, id: number, art: Artwork) {
   let last = -999;
   return {
     root,
+    gantry,
     dispose() {
       lights.dispose();
     },
@@ -462,8 +464,9 @@ export function coast(road: Road, id: number, art: Artwork) {
         const pixels = lights.image.data!;
         pixels.fill(0);
         origin.value = ((s - 10) * 5) / length;
-        for (let i = 0; i < RIDERS; i++) {
+        for (let i = 0; i < (sim.solo ? 1 : RIDERS); i++) {
           const base = HEADER + i * STRIDE;
+          if (sim.now[base + Field.Finish]) continue;
           const x = 16 + (16 * sim.now[base + Field.Offset]) / edge;
           const y = ((road.delta(s, sim.now[base + Field.Distance]) + 9) * 128 * 5) / (length * 3);
           if (y < 0 || y >= 144) continue;

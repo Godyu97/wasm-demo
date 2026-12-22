@@ -251,7 +251,7 @@ export function particles() {
       tier: number,
       touchdown: number,
     ) {
-      for (let i = 0; i < RIDERS; i++) {
+      for (let i = 0; i < bikes.length; i++) {
         if (bikes[i].root.visible && (dt || hits[i]))
           emit(sim, bikes[i], i, hits[i], dt, tier, i ? 0 : touchdown);
       }

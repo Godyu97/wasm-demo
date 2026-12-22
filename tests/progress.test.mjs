@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { standings, readProfile, readTrace, reference, medalIndex } from "../src/game/progress.ts";
+
+test("Cup progress survives reload and ties use the last round's actual order", () => {
+  const rounds = [
+    [0, 1, 2, 3, 4, 5, 6, 7],
+    [1, 0, 2, 3, 4, 5, 6, 7],
+  ];
+  const saved = JSON.stringify({ rounds, cupLevel: 2, laps: 3, zh: true, tune: 1, trial: [52, 0, 0] });
+  const p = readProfile(saved, false, false);
+  assert.equal(p.zh, true);
+  assert.equal(p.cupLevel, 2);
+  assert.equal(p.tune, 1);
+  assert.equal(p.laps, 3);
+  assert.deepEqual(p.trial, [52, 0, 0]);
+  assert.deepEqual(standings(p.rounds).slice(0, 2), [
+    { id: 1, total: 27, last: 0 },
+    { id: 0, total: 27, last: 1 },
+  ]);
+  assert.equal(standings([...rounds, rounds[0]])[0].total, 42);
+});
+
+test("A broken cup save is isolated from valid preferences and records", () => {
+  const defaults = readProfile(null, true, true);
+  assert.deepEqual(readProfile("{", true, true), defaults);
+  const save = {
+    rounds: [[1, 1, 2, 3, 4, 5, 6, 7]],
+    zh: false,
+    laps: 0,
+    level: 5,
+    medal: -1,
+    single: [55, 0, 0],
+  };
+  const p = readProfile(JSON.stringify(save), true, true);
+  assert.deepEqual(p, { ...defaults, zh: false, single: [55, 0, 0] });
+});
+
+test("Ghost playback interpolates both elapsed time and distance, even after a stop", () => {
+  const samples = [
+    [0, 0, 0, 0, 0],
+    [80, 100, 10, 130, 0],
+    [140, 100, 10, 0, 0],
+    [200, 300, -10, 80, 30],
+  ];
+  const rows = readTrace(JSON.stringify(samples), 0.2, 3);
+  assert.equal(reference(rows, 0, 40)(1), 50);
+  assert.equal(reference(rows, 1, 200)(0), 170);
+  assert.equal(reference(rows, 0, 170)(2), 0);
+  assert.equal(reference(rows, 0, 300)(4), 30);
+  assert.equal(reference(rows, 0, -1)(1), 0);
+  assert.deepEqual(readTrace(JSON.stringify(samples), 0.2, 100), []);
+  assert.deepEqual(readTrace(JSON.stringify(samples), 0.3, 3), []);
+  samples[2][0] = 40;
+  assert.deepEqual(readTrace(JSON.stringify(samples), 0.2, 3), []);
+});
+
+test("Time trial medals use the chosen circuit and include exact thresholds", () => {
+  assert.equal(medalIndex(0, 0), -1);
+  assert.equal(medalIndex(1, 48), 0);
+  assert.equal(medalIndex(1, 48.01), 1);
+  assert.equal(medalIndex(2, 71), 2);
+  assert.equal(medalIndex(0, 57), -1);
+});

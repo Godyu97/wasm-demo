@@ -1,9 +1,11 @@
 import type { Camera } from "three";
+import { Pad } from "./gamepad";
 import { Synth } from "./audio";
-import { Control as C, Simulation, Field } from "./simulation";
+import { Control as C, Simulation, Field, HEADER } from "./simulation";
+import { cupLaps, readProfile, readTrace, standings, type EventType, type Sample } from "./progress";
 
 export type Mode =
-  "ready" | "tracks" | "garage" | "settings" | "racing" | "paused" | "controls" | "finished";
+  "ready" | "cup" | "tracks" | "garage" | "settings" | "racing" | "paused" | "controls" | "finished";
 const keys: Record<string, C> = {
   KeyA: C.Left,
   ArrowLeft: C.Left,
@@ -25,7 +27,7 @@ const keys: Record<string, C> = {
 
 export const circuits = ["Pacific Coast", "Neo-Kowloon", "Orbital Spire"];
 export const editions = ["Neon Dusk", "Megaway", "Circuit"];
-export const paint = ["#fcee0a", "#f23a38", "#00bccd", "#e3e5f7", "#ac51fe", "#485363"];
+export const paint = ["#fcee0a", "#f23a38", "#00bccd", "#e3e5f7", "#ac51fe", "#485363", "#ff9c29"];
 export const neon = ["#00f0ff", "#ff2255", "#ffad25", "#ad75ff", "#acff50", "#fc42bf"];
 export const actions = [
   "Left",
@@ -40,6 +42,18 @@ export const actions = [
 ];
 const defaults = ["KeyA", "KeyD", "KeyW", "KeyS", "KeyK", "KeyJ", "KeyL", "KeyQ", "KeyE"];
 const storage = "motorush.v1";
+const profileKey = "motorush.series.v1";
+const ghostKey = (track: number) => "motorush.ghost.v1." + track;
+function load(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+export const keyName = (s: string) => s.replace(/^Key|^Digit/, "").replace(/^Arrow/, "");
+export const countdownDuration = 3;
+
 export class Session {
   config = {
     track: 0,
@@ -53,6 +67,35 @@ export class Session {
     best: [0, 0, 0],
     lap: [0, 0, 0],
   };
+  readonly pad = new Pad();
+  readonly touch = matchMedia("(pointer:coarse)").matches;
+  readonly profile = readProfile(load(profileKey), navigator.language.startsWith("zh"), this.touch);
+  event: EventType = "quick";
+  selection: "quick" | "trial" = "quick";
+  round = 0;
+  countdown = 0;
+  armed = false;
+  bestBefore = 0;
+  newBest = false;
+  newPaint = false;
+  ghost: Sample[] = [];
+  private traces = new Map<number, Sample[]>();
+  private sampleInterval = 50;
+  private driving = new Map<string, C>();
+  private recording: Sample[] = [];
+  get track() {
+    return !this.showroom && this.event === "cup" ? this.round : this.config.track;
+  }
+  get unlocked() {
+    return this.profile.medal > 0 && this.profile.medal <= 3;
+  }
+  get records() {
+    if (this.event === "trial") return this.profile.trial;
+    return [this.profile.single, this.profile.double, this.config.best][this.sim.now[3] - 1];
+  }
+  label(en: string, zh: string) {
+    return this.profile.zh ? zh : en;
+  }
   capture = -1;
   notice = "";
   rotate(dx: number) {
@@ -66,12 +109,17 @@ export class Session {
   history: number[] = [];
   get showroom() {
     return (
-      ["ready", "garage", "tracks"].includes(this.mode) ||
+      ["ready", "garage", "tracks", "cup"].includes(this.mode) ||
       (["controls", "settings"].includes(this.mode) && this.previous === "ready")
     );
   }
+  changeProfile(changes: Partial<typeof this.profile>) {
+    Object.assign(this.profile, changes);
+    this.save();
+  }
   save() {
     try {
+      localStorage.setItem(profileKey, JSON.stringify(this.profile));
       localStorage.setItem(storage, JSON.stringify(this.config));
     } catch {}
     this.refresh();
@@ -80,6 +128,11 @@ export class Session {
     this.config.track = track;
     this.sim.configure(track, this.config.weapon);
     this.save();
+  }
+  tracks(event: "quick" | "trial") {
+    this.selection = event;
+    if (this.mode === "finished") this.sim.configure(this.config.track, this.config.weapon);
+    this.navigate("tracks");
   }
   navigate(mode: Mode) {
     if (mode === "settings" || mode === "controls")
@@ -119,7 +172,7 @@ export class Session {
     private onChange: (mode: Mode, sound: boolean) => void,
   ) {
     try {
-      const data = JSON.parse(localStorage.getItem(storage) || "null");
+      const data = JSON.parse(load(storage) || "null");
       if (
         data &&
         Object.entries(this.config).every(([k, v]) =>
@@ -133,7 +186,15 @@ export class Session {
               )
             : Number.isInteger(data[k]) &&
               data[k] >= 0 &&
-              data[k] <= ({ track: 2, body: 5, lights: 5, weapon: 3, quality: 3, opacity: 100 }[k] ?? 0),
+              data[k] <=
+                ({
+                  track: 2,
+                  body: this.unlocked ? 6 : 5,
+                  lights: 5,
+                  weapon: 3,
+                  quality: 3,
+                  opacity: 100,
+                }[k] ?? 0),
         )
       )
         this.config = data;
@@ -141,6 +202,9 @@ export class Session {
     this.sim.configure(this.config.track, this.config.weapon);
   }
   private refresh() {
+    if (this.mode === "racing") {
+      for (const control of this.driving.values()) this.sim.held |= control;
+    }
     this.onChange(this.mode, this.sound);
     if (this.sound && this.mode === "racing" && !this.synth && window.AudioContext) {
       try {
@@ -153,16 +217,45 @@ export class Session {
     this.synth?.mix(this.config.volume);
     this.synth?.enable(this.sound && this.mode === "racing");
   }
-  start() {
-    this.sim.configure(this.config.track, this.config.weapon);
+  start(event: EventType = "quick") {
+    const { config, profile } = this;
+    this.event = event;
+    if (event === "cup") {
+      if (profile.rounds.length === 3) profile.rounds = [];
+      if (!profile.rounds.length) profile.cupLevel = profile.level;
+      this.round = profile.rounds.length;
+    }
+    this.mode = "racing";
+    const trial = event === "trial";
+    this.sim.configure(
+      this.track,
+      config.weapon,
+      event === "cup" ? profile.cupLevel : profile.level,
+      event === "cup" ? cupLaps : profile.laps,
+      trial,
+      profile.tune,
+    );
+    this.bestBefore = this.records[this.track];
+    this.newBest = this.newPaint = this.armed = false;
+    this.ghost = trial
+      ? (this.traces.get(this.track) ??
+        readTrace(load(ghostKey(this.track)), this.bestBefore, this.sim.road.length))
+      : [];
+    this.recording = [[0, 0, 0, 0, 0]];
+    this.sampleInterval = 50;
+    this.countdown = countdownDuration;
+    this.lastCue = 0;
     this.history = [];
     this.resetView = true;
-    this.sim.held = this.sim.pressed = 0;
-    this.mode = "racing";
     this.refresh();
   }
+  continueRace() {
+    if (this.event === "cup" && this.mode === "finished" && this.profile.rounds.length === 3)
+      this.restart();
+    else this.start(this.event);
+  }
   restart() {
-    this.sim.reset();
+    this.sim.configure(this.config.track, this.config.weapon);
     this.resetView = true;
     this.mode = "ready";
     this.refresh();
@@ -200,6 +293,7 @@ export class Session {
       this.sim.held &= ~button;
       return;
     }
+    this.pad.active = false;
     if (this.mode === "ready" && button === C.Gas) this.start();
     if (this.mode === "ready" && button === C.Switch) {
       this.config.weapon = (this.config.weapon + 1) % 4;
@@ -207,6 +301,7 @@ export class Session {
       return;
     }
     if (this.mode !== "racing") return;
+    if (this.countdown > 0 && button === C.Nitro && this.countdown <= 1) this.armed = true;
     this.sim.pressed |= button;
     if (button !== C.Switch && button !== C.Use) this.sim.held |= button;
   }
@@ -215,6 +310,14 @@ export class Session {
       const down = e.type === "keydown",
         index = this.config.bindings.indexOf(e.code),
         action = index >= 0 ? 1 << index : defaults.includes(e.code) ? 0 : keys[e.code];
+      // A key can stay down across a pause, or be released while a menu
+      // has focus. Only restore continuous driving inputs, never an attack.
+      if (!down && this.driving.has(e.code)) {
+        const held = this.driving.get(e.code)!;
+        this.driving.delete(e.code);
+        if (![...this.driving.values()].includes(held)) this.input(held, false);
+        return;
+      }
       if (this.capture >= 0) {
         e.preventDefault();
         if (!down || e.repeat) return;
@@ -227,7 +330,7 @@ export class Session {
           (index >= 0 && index !== this.capture) ||
           (index < 0 && !defaults.includes(e.code) && keys[e.code] && keys[e.code] !== 1 << this.capture)
         ) {
-          this.notice = "Key in use · choose another";
+          this.notice = this.label("Key in use · choose another", "按键已被占用");
           this.refresh();
         } else {
           this.config.bindings[this.capture] = e.code;
@@ -251,12 +354,18 @@ export class Session {
       if (down && e.code === "KeyM") this.toggleSound();
       if (down && e.code === "KeyH") this.controls();
       if (down && e.code === "Enter") {
-        if (this.mode === "ready" || this.mode === "finished") this.start();
+        if (this.mode === "ready") this.start();
+        else if (this.mode === "finished") this.continueRace();
+        else if (this.mode === "tracks") this.start(this.selection);
+        else if (this.mode === "cup") this.start("cup");
         else if (this.mode === "paused" || this.mode === "controls") this.pause();
       }
+      if (down && action && action <= C.Nitro && (this.mode === "ready" || this.mode === "racing"))
+        this.driving.set(e.code, action);
       if (action) this.input(action, down);
     };
     const release = () => {
+      this.driving.clear();
       if (this.mode === "racing") this.pause();
     };
     const hidden = () => {
@@ -279,19 +388,70 @@ export class Session {
       this.synth?.dispose();
     };
   }
-  tick(dt: number) {
-    if (this.mode === "racing") {
-      this.sim.step(dt);
-      if (this.sound) this.synth?.update(this.sim);
-      if (this.sim.now[0] >= this.history.length * 0.2) this.history.push(this.sim.value(Field.Speed));
-      if (this.sim.now[4]) {
-        const { track, best, lap } = this.config;
-        best[track] = Math.min(best[track] || Infinity, this.sim.now[4]);
-        lap[track] = Math.min(lap[track] || Infinity, ...this.sim.stats().laps);
-        this.previous = "ready";
-        this.mode = "finished";
-        this.save();
+  private lastCue = 0;
+  private record() {
+    const { now, road } = this.sim;
+    const t = Math.round(now[0] * 1000),
+      last = this.recording.at(-1)!;
+    if (t <= last[0] || (!now[4] && t - last[0] < this.sampleInterval)) return;
+    if (this.recording.length >= 12000) {
+      this.recording = this.recording.filter((_, i) => i % 2 === 0);
+      this.sampleInterval *= 2;
+    }
+    const distance = now[HEADER + Field.Distance];
+    this.recording.push([
+      t,
+      Math.round(distance * 100),
+      Math.round(now[HEADER + Field.Offset] * 100),
+      Math.round(now[HEADER + Field.Lean] * 1000),
+      Math.round((now[HEADER + Field.Y] - road.sample(distance, 1)) * 100),
+    ]);
+  }
+  private finish() {
+    const { sim, track, profile, records } = this;
+    const time = sim.now[4];
+    this.newBest = !this.bestBefore || time < this.bestBefore;
+    if (this.newBest) records[track] = time;
+    if (this.event === "trial") {
+      if (this.newBest) {
+        this.traces.set(track, this.recording);
+        try {
+          localStorage.setItem(ghostKey(track), JSON.stringify(this.recording));
+        } catch {}
+      }
+    } else {
+      this.config.lap[track] = Math.min(this.config.lap[track] || Infinity, ...sim.stats().laps);
+      if (sim.now[1] === 1) profile.wins++;
+      if (this.event === "cup") {
+        profile.rounds.push(sim.order());
+        if (profile.rounds.length === 3) {
+          const rank = standings(profile.rounds).findIndex((r) => r.id === 0) + 1;
+          this.newPaint = !this.unlocked && rank <= 3;
+          profile.medal = Math.min(profile.medal || Infinity, rank);
+        }
       }
     }
+    this.previous = "ready";
+    this.mode = "finished";
+    this.save();
+    if (this.sound) this.synth?.finish(sim.now[1] === 1);
+  }
+  tick(dt: number) {
+    if (this.mode !== "racing") return;
+    if (this.countdown > 0) {
+      const left = this.countdown;
+      this.countdown = Math.max(0, left - dt);
+      const cue = Math.ceil(this.countdown);
+      if (cue !== this.lastCue && this.sound) this.synth?.lights(cue);
+      this.lastCue = cue;
+      if (this.countdown > 0) return;
+      dt -= left;
+      if (this.armed) this.sim.pressed |= C.Launch;
+    }
+    this.sim.step(dt, this.profile.auto, this.pad.held);
+    if (this.sound) this.synth?.update(this.sim);
+    if (this.sim.now[0] >= this.history.length * 0.2) this.history.push(this.sim.value(Field.Speed));
+    if (this.sim.solo) this.record();
+    if (this.sim.now[4]) this.finish();
   }
 }

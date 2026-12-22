@@ -180,6 +180,24 @@ export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
           );
       };
     }
+    // Instancing normally reuses the first jacket's map for the whole pack.
+    // Select the correct number and livery even when culling compacts the batch.
+    if (material instanceof T.MeshStandardMaterial && material.userData.jersey) {
+      material.map = texture(256 * roots.length, 192, (ctx) => {
+        lists.forEach((list, i) => {
+          const jacket = list[j].material as T.MeshStandardMaterial;
+          ctx.drawImage(jacket.map!.image as HTMLCanvasElement, i * 256, 0, 256, 192);
+        });
+      });
+      geo.setAttribute("riderSlot", new T.InstancedBufferAttribute(new Float32Array(roots.length), 1));
+      material.onBeforeCompile = (shader) => {
+        shader.vertexShader = "attribute float riderSlot;\n" + shader.vertexShader.replace(
+          "#include <uv_vertex>",
+          `#include <uv_vertex>
+          vMapUv.x=(riderSlot+mix(.004,.996,uv.x))/${roots.length}.;`,
+        );
+      };
+    }
     material.forceSinglePass = true;
     const batch = new T.InstancedMesh(geo, material, roots.length);
     batch.frustumCulled = false;
@@ -200,12 +218,15 @@ export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
     lights.instanceMatrix.needsUpdate = true;
     batches.forEach((b, j) => {
       let n = 0;
+      const slot = b.geometry.getAttribute("riderSlot");
       lists.forEach((list, i) => {
         const mesh = list[j];
         for (let node: T.Object3D | null = mesh; node; node = node.parent) if (!node.visible) return;
         if (b.geometry.hasAttribute("paintMask")) b.setColorAt(n, tints[i]);
+        slot?.setX(n, i);
         b.setMatrixAt(n++, mesh.matrixWorld);
       });
+      if (slot) slot.needsUpdate = true;
       b.count = n;
       b.visible = n > 0;
       b.instanceMatrix.needsUpdate = true;

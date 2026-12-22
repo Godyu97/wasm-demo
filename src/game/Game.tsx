@@ -54,11 +54,15 @@ export default function Game() {
           <div
             className="absolute inset-0"
             onPointerMove={(e) => {
-              if (session.mode === "garage" && e.currentTarget.hasPointerCapture(e.pointerId))
+              if (
+                (session.mode === "ready" || session.mode === "garage") &&
+                e.currentTarget.hasPointerCapture(e.pointerId)
+              )
                 session.rotate(e.movementX);
             }}
             onPointerDown={(e) => {
-              if (session.mode === "garage") e.currentTarget.setPointerCapture(e.pointerId);
+              if (session.mode === "ready" || session.mode === "garage")
+                e.currentTarget.setPointerCapture(e.pointerId);
               if (
                 session.mode === "racing" &&
                 e.pointerType === "mouse" &&

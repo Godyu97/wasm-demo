@@ -41,7 +41,7 @@ impl Race {
                 b.events |= SHOCK;
                 let (s, x) = (b.s, b.x);
                 for (j, r) in self.bikes.iter_mut().enumerate() {
-                    if i == j || r.crash > 0. || r.shield > 0. {
+                    if i == j || r.finish > 0. || r.crash > 0. || r.shield > 0. {
                         continue;
                     }
                     if self.track.delta(s, r.s).hypot(r.x - x) < 17. {
@@ -70,7 +70,8 @@ impl Race {
                 continue;
             }
             for b in &mut self.bikes {
-                if b.height < 1.5
+                if b.finish == 0.
+                    && b.height < 1.5
                     && b.item == 0
                     && b.crash == 0.
                     && (b.x - p.x).abs() < 1.35
@@ -90,7 +91,8 @@ impl Race {
             }
             o.life = (o.life - DT).max(0.);
             for (j, b) in self.bikes.iter_mut().enumerate() {
-                if b.height < 0.1
+                if b.finish == 0.
+                    && b.height < 0.1
                     && j != i
                     && b.crash == 0.
                     && b.shield == 0.

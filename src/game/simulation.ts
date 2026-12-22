@@ -52,6 +52,10 @@ export const enum Signal {
   Boost = 512,
   BumpLeft = 1024,
   BumpRight = 2048,
+  Gate = 4096,
+  Draft = 8192,
+  Pass = 16384,
+  Launch = 32768,
 }
 export const enum Control {
   Left = 1,
@@ -63,6 +67,7 @@ export const enum Control {
   StrikeRight = 64,
   Switch = 128,
   Use = 256,
+  Launch = 512,
 }
 export const weapons = ["Fist", "Kick", "Chain", "Bat"];
 export const items = ["Empty", "Nitro", "Oil slick", "EMP", "Repair"];
@@ -158,8 +163,47 @@ export class Simulation {
       this.now[7],
     );
   }
-  configure(track: number, weapon: number) {
+  solo = false;
+  gates: { s: number; x: number; radius: number }[] = [];
+  get draft() {
+    return this.race.draft();
+  }
+  get chain() {
+    return this.race.chain();
+  }
+  get score() {
+    return this.race.gates();
+  }
+  distanceTo(id: number) {
+    return this.now[HEADER + id * STRIDE + Field.Distance] - this.now[HEADER + Field.Distance];
+  }
+  finishGap(id: number) {
+    const finish = this.now[HEADER + id * STRIDE + Field.Finish];
+    return finish ? (finish - this.now[4]).toFixed(3) + " s" : null;
+  }
+  order() {
+    const read = (id: number, f: Field) => this.now[HEADER + id * STRIDE + f];
+    return names
+      .map((_, i) => i)
+      .sort(
+        (a, b) =>
+          (read(a, Field.Finish) || Infinity) - (read(b, Field.Finish) || Infinity) ||
+          read(b, Field.Distance) - read(a, Field.Distance),
+      );
+  }
+  axes(steer: number, gas: number, brake: number) {
+    this.race.axes(steer, gas, brake);
+  }
+  configure(track: number, weapon: number, level = 0, laps = 1, solo = false, tune = 0) {
     this.race.configure(track, weapon);
+    this.solo = solo;
+    this.race.setup(tune);
+    this.race.contest(level, laps, solo);
+    this.gates = Array.from({ length: this.race.gate_count() }, (_, i) => ({
+      s: this.race.gate_distance(i),
+      x: this.race.gate_offset(i),
+      radius: this.race.gate_radius(),
+    }));
     this.views = this.buffers();
     this.held = this.pressed = 0;
     this.step(0);
@@ -167,7 +211,10 @@ export class Simulation {
   }
   stats() {
     return {
-      laps: [0, 1, 2].map((i) => this.race.lap_time(i)),
+      laps: Array.from({ length: this.now[3] }, (_, i) => this.race.lap_time(i)),
+      gates: this.score,
+      chain: this.race.longest_chain(),
+      passes: this.race.draft_passes(),
       peak: this.race.top_speed() * 3.6,
       kos: this.race.knockdowns(),
     };
@@ -183,8 +230,8 @@ export class Simulation {
     this.held = this.pressed = 0;
     this.step(0);
   }
-  step(dt: number) {
-    this.alpha = this.race.advance(dt, this.held, this.pressed);
+  step(dt: number, auto = false, pad = 0) {
+    this.alpha = this.race.advance(dt, this.held | pad | (auto ? Control.Gas : 0), this.pressed);
     this.pressed = 0;
     const current = this.race.current();
     if (this.now.buffer !== this.memory.buffer) {
