@@ -65,22 +65,9 @@ impl Race {
                 b.events |= OIL;
             }
             3 => {
+                // 0.35s EMP telegraph before shockwave detonation.
+                b.emp_timer = 0.35;
                 b.events |= SHOCK;
-                let (s, x) = (b.s, b.x);
-                for (j, r) in self.bikes.iter_mut().enumerate() {
-                    if i == j || r.finish > 0. || r.crash > 0. || r.shield > 0. {
-                        continue;
-                    }
-                    if self.track.delta(s, r.s).hypot(r.x - x) < 17. {
-                        r.damage(16., (r.x - x).signum() * 4.);
-                        if i == 0 && r.crash > 0. {
-                            self.kos += 1;
-                        }
-                        r.stun = 0.76;
-                        r.turbo = 0.;
-                        r.speed *= 0.8;
-                    }
-                }
             }
             4 => {
                 b.hp = (b.hp + 55.).min(100.);
@@ -88,6 +75,55 @@ impl Race {
                 b.events |= REPAIR;
             }
             _ => unreachable!(),
+        }
+    }
+
+    pub(crate) fn step_emp(&mut self) {
+        let count = if self.solo { 1 } else { N };
+        for i in 0..count {
+            if self.bikes[i].emp_timer <= 0. {
+                continue;
+            }
+            if self.bikes[i].crash > 0. || self.bikes[i].finish > 0. {
+                self.bikes[i].emp_timer = 0.;
+                continue;
+            }
+            self.bikes[i].emp_timer = (self.bikes[i].emp_timer - DT).max(0.);
+            if self.bikes[i].emp_timer == 0. {
+                self.detonate_emp(i);
+            }
+        }
+    }
+
+    pub(crate) fn detonate_emp(&mut self, i: usize) {
+        self.bikes[i].events |= SHOCK;
+        let (s, x) = (self.bikes[i].s, self.bikes[i].x);
+        let mut ko_victims = [false; N];
+        let mut hit_player = false;
+        for (j, r) in self.bikes.iter_mut().enumerate() {
+            if i == j || r.finish > 0. || r.crash > 0. || r.shield > 0. {
+                continue;
+            }
+            if self.track.delta(s, r.s).hypot(r.x - x) < 17. {
+                r.damage(16., (r.x - x).signum() * 4.);
+                r.stun = 0.76;
+                r.turbo = 0.;
+                r.speed *= 0.8;
+                if i == 0 && r.crash > 0. {
+                    ko_victims[j] = true;
+                }
+                if j == 0 && i != 0 {
+                    hit_player = true;
+                }
+            }
+        }
+        if hit_player {
+            self.record_rival_hit_on_player(i);
+        }
+        for (j, ko) in ko_victims.into_iter().enumerate() {
+            if ko {
+                self.award_ko(j);
+            }
         }
     }
     pub fn pickups(&mut self) {

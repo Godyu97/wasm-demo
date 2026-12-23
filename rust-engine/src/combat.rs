@@ -40,7 +40,7 @@ pub const MOVES: [Move; 4] = [
         reach: 2.65,
         cost: 19.,
         damage: 26.,
-        impulse: 8.,
+        impulse: 13.5,
     },
     Move {
         wind: 0.24,
@@ -57,8 +57,8 @@ pub const MOVES: [Move; 4] = [
         recovery: 0.34,
         reach: 3.05,
         cost: 28.,
-        damage: 37.,
-        impulse: 10.,
+        damage: 40.,
+        impulse: 11.,
     },
 ];
 
@@ -131,3 +131,8 @@ pub const PASS: u32 = 16384;
 pub const LAUNCH: u32 = 32768;
 pub const APEX: u32 = 65536;
 pub const DRIFT_BOOST: u32 = 131072;
+pub const SHIFT: u32 = 1 << 18;
+pub const LAND_BOOST: u32 = 1 << 19;
+pub const NEAR_MISS: u32 = 1 << 20;
+pub const CLASH: u32 = 1 << 21;
+pub const KO_BOUNTY: u32 = 1 << 22;

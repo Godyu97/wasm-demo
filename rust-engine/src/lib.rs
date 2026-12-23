@@ -9,6 +9,7 @@ use challenge::{Challenge, GATES, RADIUS};
 use combat::*;
 use items::*;
 use physics::{Bike, Input};
+pub use track::bank_angle;
 use track::Track;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -44,6 +45,9 @@ pub struct Race {
     laps: [f32; LAPS],
     peak: f32,
     kos: u32,
+    clashes: u32,
+    hits_on_player: [u8; N],
+    nemesis: Option<usize>,
     bikes: [Bike; N],
     boxes: [Pickup; BOXES],
     oil: [Slick; N],
@@ -80,6 +84,9 @@ impl Race {
             laps: [0.; LAPS],
             peak: 0.,
             kos: 0,
+            clashes: 0,
+            hits_on_player: [0; N],
+            nemesis: None,
             bikes: std::array::from_fn(Bike::grid),
             boxes: [Pickup::default(); BOXES],
             oil: [Slick::default(); N],
@@ -167,6 +174,21 @@ impl Race {
     pub fn drift_boosts(&self) -> u32 {
         self.challenge.drift_boosts
     }
+    pub fn flow(&self) -> f32 {
+        self.challenge.flow
+    }
+    pub fn flow_tier(&self) -> u8 {
+        self.challenge.flow_tier()
+    }
+    pub fn near_misses(&self) -> u32 {
+        self.challenge.near_misses
+    }
+    pub fn clashes(&self) -> u32 {
+        self.clashes
+    }
+    pub fn nemesis(&self) -> i32 {
+        self.nemesis.map_or(-1, |idx| idx as i32)
+    }
     pub fn turn_count(&self) -> usize {
         self.track.bends.len()
     }
@@ -208,16 +230,46 @@ impl Race {
         if self.standing {
             for b in &mut self.bikes {
                 b.speed = 0.;
+                b.sync_gear();
             }
         }
         self.laps.fill(0.);
         self.kos = 0;
+        self.clashes = 0;
+        self.hits_on_player.fill(0);
+        self.nemesis = None;
         self.peak = self.bikes[0].speed;
-        self.boxes = std::array::from_fn(|i| Pickup {
-            s: 92. + (i / 3) as f32 * self.track.length / (BOXES / 3) as f32,
-            x: (i % 3) as f32 * 4.5 - 4.5,
-            kind: 1 + ((i + i / 6 + 3) % 4) as u8,
-            wait: 0.,
+        let edge = (self.track.width - 1.75).max(3.5);
+        self.boxes = std::array::from_fn(|i| {
+            let row = i / 3;
+            let col = i % 3;
+            let s = 92. + row as f32 * self.track.length / (BOXES / 3) as f32;
+            let curve = self.track.at(s)[6];
+            let dir = if curve.abs() > 0.0015 {
+                curve.signum()
+            } else if row % 2 == 0 {
+                1.
+            } else {
+                -1.
+            };
+            // Riskier outer/inner lines carry aggressive high-value pickups (Nitro/EMP);
+            // the center line carries balanced pickups along the apex.
+            let x = match col {
+                0 => -dir * edge * 0.78,
+                1 => (curve * 120.).clamp(-0.9, 0.9),
+                _ => dir * edge * 0.74,
+            };
+            let kind = match col {
+                1 => 1 + ((i + i / 6 + 3) % 4) as u8,
+                0 => if row % 2 == 0 { 1 } else { 3 },
+                _ => if row % 3 == 0 { 3 } else if row % 3 == 1 { 1 } else { 2 },
+            };
+            Pickup {
+                s,
+                x,
+                kind,
+                wait: 0.,
+            }
         });
         self.oil.fill(Slick::default());
         self.ticks = 0;
@@ -294,7 +346,39 @@ impl Race {
         self.track.points.as_flattened()
     }
 
+    pub(crate) fn record_rival_hit_on_player(&mut self, attacker: usize) {
+        if attacker > 0 && attacker < N {
+            self.hits_on_player[attacker] = self.hits_on_player[attacker].saturating_add(1);
+            if self.hits_on_player[attacker] >= 2 {
+                let cur_hits = self.nemesis.map_or(0, |n| self.hits_on_player[n]);
+                if self.nemesis.is_none() || self.hits_on_player[attacker] >= cur_hits {
+                    self.nemesis = Some(attacker);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn award_ko(&mut self, victim: usize) {
+        self.kos += 1;
+        let is_nemesis = self.nemesis == Some(victim);
+        let mult = if is_nemesis { 2. } else { 1. };
+        let p = &mut self.bikes[0];
+        p.nitro = (p.nitro + 35. * mult).min(100.);
+        p.hp = (p.hp + 25. * mult).min(100.);
+        p.turbo = p.turbo.max(1.0);
+        p.events |= KO_BOUNTY;
+        self.freeze = self.freeze.max(0.06);
+        if is_nemesis {
+            self.nemesis = None;
+            self.hits_on_player[victim] = 0;
+        }
+    }
+
     fn tick(&mut self, keys: u32) {
+        let saved_events: [u32; N] = std::array::from_fn(|i| self.bikes[i].events);
+        for b in &mut self.bikes {
+            b.events = 0;
+        }
         self.ticks += 1;
         let time = self.ticks as f32 * DT;
         let old = self.bikes;
@@ -307,6 +391,7 @@ impl Race {
             self.bikes[0].turbo = 0.85;
             self.bikes[0].events |= LAUNCH;
         }
+        let mut wall_slam_kos = [false; N];
         for i in 0..if self.solo { 1 } else { N } {
             if old[i].finish > 0. {
                 continue;
@@ -354,12 +439,70 @@ impl Race {
                     boost: keys & NITRO != 0,
                 }
             };
-            if i != 0 && self.standing && self.level > 0 && old[0].s - b.s > 5. {
-                // Faster rivals recharge more quickly in pursuit.
-                b.nitro = (b.nitro + DT * (self.level as f32 * 3.)).min(100.);
+            if i != 0 && self.standing {
+                let behind = old[0].s - b.s;
+                let (start_gap, refill_slope, max_refill) = match self.level {
+                    0 => (42., 0.72, 34.5),
+                    1 => (22., 0.78, 35.5),
+                    _ => (6., 0.85, 36.0),
+                };
+                if behind > start_gap {
+                    let rate = ((behind - start_gap) * refill_slope).clamp(10., max_refill);
+                    b.nitro = (b.nitro + DT * rate).min(100.);
+                }
+                if behind > 115. {
+                    b.turbo = b.turbo.max(0.22);
+                    // Faster off-screen recovery so crashed rivals rejoin the visible pack.
+                    if b.crash > 0. {
+                        b.crash = (b.crash - DT * 0.9).max(0.);
+                    }
+                }
+                b.flow_tier = match self.level {
+                    0 => {
+                        if behind > 90. {
+                            3
+                        } else if behind > 65. {
+                            2
+                        } else if behind > 42. {
+                            1
+                        } else {
+                            0
+                        }
+                    }
+                    1 => {
+                        if behind > 60. {
+                            3
+                        } else if behind > 35. {
+                            2
+                        } else if behind > 18. {
+                            1
+                        } else {
+                            0
+                        }
+                    }
+                    _ => {
+                        if behind > 25. {
+                            3
+                        } else if behind > 0. {
+                            2
+                        } else {
+                            1
+                        }
+                    }
+                };
             }
             b.fight();
             b.integrate(&self.track, input, time);
+            if i != 0 && self.standing && b.crash == 0. {
+                let behind = old[0].s - b.s;
+                if behind > 125. {
+                    let bonus_v = ((behind - 125.) * 0.16).clamp(0., 9.5);
+                    b.speed = (b.speed + bonus_v * DT * 4.).min(96.);
+                }
+            }
+            if i != 0 && old[i].crash == 0. && b.crash > 0. && b.last_attacker == 0 {
+                wall_slam_kos[i] = true;
+            }
             if i == 0 {
                 self.peak = self.peak.max(b.speed);
                 let lap = (old[0].s / self.track.length) as usize;
@@ -371,17 +514,28 @@ impl Race {
                 b.finish = time;
             }
         }
-        self.skills();
-        if self.solo {
-            return;
+        for (i, ko) in wall_slam_kos.into_iter().enumerate() {
+            if ko {
+                self.award_ko(i);
+            }
         }
-        self.contacts();
-        self.pickups();
-        let player = self.bikes[0];
-        self.position = 1 + self.bikes[1..]
-            .iter()
-            .filter(|b| b.finish > 0. && b.finish != player.finish || b.s > player.s)
-            .count();
+        self.step_emp();
+        self.skills();
+        if !self.solo {
+            self.contacts();
+            self.near_miss_check();
+            self.pickups();
+            let player = self.bikes[0];
+            self.position = 1 + self.bikes[1..]
+                .iter()
+                .filter(|b| b.finish > 0. && b.finish != player.finish || b.s > player.s)
+                .count();
+        }
+        let player_tick_events = self.bikes[0].events;
+        self.update_flow(player_tick_events);
+        for i in 0..N {
+            self.bikes[i].events |= saved_events[i];
+        }
     }
 
     fn contacts(&mut self) {
@@ -410,19 +564,56 @@ impl Race {
                 if ongoing && dz.abs() < 2.05 && dx.abs() < 1.18 {
                     *row |= 1 << j;
                 }
-                if a.touches(dx, dz) && b.shield <= 0. {
-                    let m = &MOVES[a.weapon];
-                    b.damage(
-                        m.damage * if i == 0 { 1. } else { 0.68 },
-                        a.attack_side * m.impulse,
-                    );
-                    if i == 0 && b.crash > 0. {
-                        self.kos += 1;
-                    }
-                    self.bikes[i].connected = true;
-                    self.bikes[i].events |= STRIKE;
-                    if (i == 0 || j == 0) && a.weapon >= 2 {
-                        self.freeze = 0.04;
+                if a.touches(dx, dz) {
+                    let bm = &MOVES[b.weapon];
+                    let rival_attacking = b.attack_side != 0. && b.attack_time < bm.wind + bm.active;
+                    // Fist (0) Parry / Clash against an incoming rival swing.
+                    if i == 0 && a.weapon == 0 && rival_attacking {
+                        let push_dir = if dx != 0. { dx.signum() } else { a.attack_side };
+                        b.attack_side = 0.;
+                        b.attack_time = 0.;
+                        b.connected = false;
+                        b.stun = b.stun.max(0.65);
+                        b.vx += push_dir * 6.5;
+                        self.bikes[0].stamina = (self.bikes[0].stamina + 12.).min(100.);
+                        self.bikes[0].nitro = (self.bikes[0].nitro + 10.).min(100.);
+                        self.bikes[0].connected = true;
+                        self.bikes[0].events |= CLASH;
+                        self.freeze = self.freeze.max(0.045);
+                        self.clashes += 1;
+                    } else if b.shield <= 0. || a.weapon == 3 {
+                        // Bat (3) shatters enemy shields before dealing impact damage.
+                        if a.weapon == 3 && b.shield > 0. {
+                            b.shield = 0.;
+                        }
+                        let m = &MOVES[a.weapon];
+                        b.damage(
+                            m.damage * if i == 0 { 1. } else { 0.68 },
+                            a.attack_side * m.impulse,
+                        );
+                        b.last_attacker = i as i8;
+                        b.shove_timer = 0.9;
+                        // Chain (2) whips target: zeroes turbo, cuts nitro, induces oil-like wobble.
+                        if a.weapon == 2 {
+                            b.turbo = 0.;
+                            b.nitro *= 0.65;
+                            b.slide = b.slide.max(0.9);
+                        }
+                        let victim_ko = b.crash > 0.;
+                        self.bikes[i].connected = true;
+                        self.bikes[i].events |= STRIKE;
+                        if i == 0 {
+                            let hitstop = [0.025, 0.025, 0.04, 0.06][a.weapon];
+                            self.freeze = self.freeze.max(hitstop);
+                            if victim_ko {
+                                self.award_ko(j);
+                            }
+                        } else if j == 0 {
+                            self.record_rival_hit_on_player(i);
+                            if a.weapon >= 2 {
+                                self.freeze = self.freeze.max(if a.weapon == 3 { 0.06 } else { 0.04 });
+                            }
+                        }
                     }
                 } else if i < j && dz.abs() < 1.95 && dx.abs() < 1.08 {
                     let side = if dx >= 0. { 1. } else { -1. };

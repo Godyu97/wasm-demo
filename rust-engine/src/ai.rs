@@ -100,13 +100,24 @@ pub fn pilot(
     let p = personality(index);
     let id = index as f32;
     let curve = track.at(b.s + 26.)[6];
-    let gap = (bikes[0].s - b.s).clamp(-105., 110.);
-    let pace = [49., 54., 58.][level as usize];
+    let raw_gap = bikes[0].s - b.s;
+    let pace = [55.5, 59.5, 63.0][level as usize];
     let line = (curve * (176. + p.line_tightness * 55.)).clamp(-3.2, 3.2);
     let weave = (1.15 - p.line_tightness * 0.85) * 2.8;
     let mut aim = line + ((b.s * 0.009) + id * 3.7).sin() * weave;
-    let corner_drag = 240. * (1.25 - p.corner_skill * 0.50);
-    let mut target = pace + gap * 0.105 + id * 0.72 - curve.abs() * corner_drag;
+    let corner_drag = 155. * (1.20 - p.corner_skill * 0.45);
+    // Tighter Street/Pro pursuit curve keeps the pack visible and competitive
+    // without rubber-banding Elite unfairly ahead.
+    let gap_adjust = if raw_gap >= 0. {
+        let rate = [0.22, 0.24, 0.20][level as usize];
+        let cap = [24.0, 26.0, 24.0][level as usize];
+        (raw_gap * rate).min(cap)
+    } else {
+        let rate = [0.09, 0.06, 0.035][level as usize];
+        let cap = [-8.5, -5.5, -3.5][level as usize];
+        (raw_gap * rate).max(cap)
+    };
+    let mut target = pace + gap_adjust + id * 0.58 - curve.abs() * corner_drag;
     let mut attack = 0.;
     let mut urgency = 0.;
     let mut evade = 0.;
@@ -180,13 +191,18 @@ pub fn pilot(
         + curve * b.speed * b.speed * feed)
         .clamp(-1., 1.);
     // Stagger boost windows rather than sending the entire pack at once.
-    let pursuit = [24., 6., -13.][level as usize] - (p.boost_eagerness - 0.5) * 18.;
-    let min_nitro = 28. - p.boost_eagerness * 20.;
-    let launch = [0.38, 0.95, 1.55][level as usize]
+    // Trailing rivals engage pursuit boost aggressively so the pack stays
+    // visible and dramatic without rubber-banding unfairly past a clean leader.
+    let chase_gap = [48., 28., 10.][level as usize] - (p.boost_eagerness - 0.5) * 14.;
+    let pursuit = [18., 6., -10.][level as usize] - (p.boost_eagerness - 0.5) * 16.;
+    let min_nitro = 26. - p.boost_eagerness * 18.;
+    let launch = [0.42, 0.95, 1.55][level as usize]
         * (0.34 + (index * 3 % 8) as f32 * 0.13)
         * (0.85 + p.boost_eagerness * 0.35);
     let boost = (standing && time < launch)
-        || gap > pursuit
+        || (raw_gap > 95. && b.nitro > 4.)
+        || (raw_gap > chase_gap && b.nitro > 6. && curve.abs() < 0.022)
+        || raw_gap > pursuit
             && b.nitro > min_nitro
             && curve.abs() < 0.009 + p.boost_eagerness * 0.002
             && (time * (1.1 + p.boost_eagerness * 0.4) + id).sin()
@@ -203,6 +219,8 @@ pub fn pilot(
             boost,
         },
         attack,
-        use_item: b.item != 0 && (b.item != 4 || b.hp < 80.) && (b.item != 3 || gap.abs() < 16.),
+        use_item: b.item != 0
+            && (b.item != 4 || b.hp < 80.)
+            && (b.item != 3 || raw_gap.abs() < 16.),
     }
 }
