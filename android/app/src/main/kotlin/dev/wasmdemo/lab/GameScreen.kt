@@ -457,8 +457,7 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
         surface.requestRender()
     }
 
-    // TODO(merge): pass cfg.engineVol, cfg.musicVol, cfg.sfxVol once android-gfx ArcadeAudio updates merge.
-    GameAudioHost(!paused && audio && plan?.replay != true, moto, hudState)
+    GameAudioHost(!paused && audio && plan?.replay != true, moto, hudState, cfg.engineVol, cfg.musicVol, cfg.sfxVol)
     BackHandler(enabled = !paused && !preview) { paused = true }
     val focus = remember { FocusRequester() }
     LaunchedEffect(paused) { if (!paused) focus.requestFocus() }
@@ -661,8 +660,15 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
 }
 
 @Composable
-private fun GameAudioHost(playing: Boolean, motor: Boolean, state: HudState) {
-    GameAudio(playing, motor, state.audioHud)
+private fun GameAudioHost(
+    playing: Boolean,
+    motor: Boolean,
+    state: HudState,
+    engineVol: Float,
+    musicVol: Float,
+    sfxVol: Float,
+) {
+    GameAudio(playing, motor, state.audioHud, engineVol, musicVol, sfxVol)
 }
 
 @Composable
