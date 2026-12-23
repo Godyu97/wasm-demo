@@ -137,7 +137,7 @@ private fun SettingsBody(cfg: Setup, update: (Setup) -> Unit) {
     Choices(listOf("细腻", "标准", "灵敏"), cfg.sensitivity) { update(cfg.copy(sensitivity = it)) }
     Text("画质等级（影响粒子、尾迹与动态分辨率上限）", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     Choices(listOf("低", "中", "高", "极致"), cfg.quality) { update(cfg.copy(quality = it)) }
-    Text("音量（将在音频引擎合并后即时生效）", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Text("音量", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     VolumeSlider("引擎", cfg.engineVol, yellow) { update(cfg.copy(engineVol = it)) }
     VolumeSlider("音乐", cfg.musicVol, cyan) { update(cfg.copy(musicVol = it)) }
     VolumeSlider("音效", cfg.sfxVol, coral) { update(cfg.copy(sfxVol = it)) }

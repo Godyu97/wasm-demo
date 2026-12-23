@@ -85,7 +85,7 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
             upperBeams.box(x, 4f, 0f, 0.32f, 0.45f, 13f, 0x343B56)
             cyan.box(x + 0.15f, 2f, -5.67f, 0.02f, 4f, 0.045f, ice)
             for (j in 0 until 5) beams.box(x, 0.35f + j * 0.76f, -5.7f, 0.29f, 0.04f, 0.25f, 0x424355)
-            for (j in 0 until 4) red.box(x + 0.45f + j * 0.13f, 0.42f, -5f, 0.055f, 0.3f, 0.05f, pink, rz = -0.38f)
+            for (j in 0 until 4) upperRed.box(x + 0.45f + j * 0.13f, 0.42f, -5f, 0.055f, 0.3f, 0.05f, pink, rz = -0.38f)
         }
         // Diagonal wall trusses + cyan/pink neon bars moved to upper* so they hide cleanly in Track Select view
         for ((x, d) in listOf(-3.42f to 1f, 2.31f to -1f)) {
@@ -113,7 +113,7 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
         beams.box(3.08f, 1.9f, -4.92f, 3.7f, 4.2f, 0.18f, 0x171C29)
         for (i in 0 until 13) beams.box(3.08f, 0.32f + i * 0.29f, -4.79f, 3.7f, 0.02f, 0.08f, 0x131626)
         red.box(3.08f, 0.22f, -4.65f, 3.6f, 0.025f, 0.04f, pink)
-        cyan.box(-0.55f, 0.5f, -4.9f, 2f, 0.04f, 0.04f, ice)
+        upperCyan.box(-0.55f, 0.5f, -4.9f, 2f, 0.04f, 0.04f, ice)
         // Turntable LED compass ring + subtle floor seams
         for (i in 0 until 60) {
             val a = i * TAU / 60f
