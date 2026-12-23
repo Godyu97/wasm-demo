@@ -1,6 +1,7 @@
 package dev.wasmdemo.lab
 
 import android.content.res.AssetManager
+import android.opengl.EGL14
 import android.opengl.GLSurfaceView
 import android.util.Log
 import dev.wasmdemo.nativecore.Battle
@@ -34,6 +35,7 @@ internal data class Hud(
     val countdownLamp: Int = 0, // 3,2,1 = red lights, -1 = GO green, 0 = hidden
     val hp: Float = 100f,
     val nitro: Float = 0f,
+    val driftCharge: Float = 0f,
     val hurt: Boolean = false,
     val progress: Float = 0f,
     val speed: Int = 0,
@@ -70,9 +72,13 @@ internal class GameRenderer(
     assets: AssetManager,
     instanced: Boolean,
     private val store: MotoStore,
+    private val onFirstFrame: () -> Unit = {},
+    private val onFpsSample: (Int) -> Unit = {},
     private val report: (Hud, Boolean) -> Unit,
 ) : GLSurfaceView.Renderer, AutoCloseable {
     private val graphics = Graphics(assets, instanced)
+    @Volatile private var glReady = false
+    @Volatile private var firstFrameSent = false
     private var sandbox: Sandbox? = null
     private var arena: Battle? = null
     private var race: Circuit? = null
@@ -80,6 +86,7 @@ internal class GameRenderer(
     private var previewRoadId = -1
     private var gates = floatArrayOf()
     private var data = floatArrayOf()
+    private var guidanceBuf = floatArrayOf()
     private var last = 0L
     private var notified = 0L
     private var frames = 0
@@ -89,6 +96,7 @@ internal class GameRenderer(
     private var simMs = 0f
     private var ended = false
     private var failed = false
+    private var historySent = false
     private val held = AtomicInteger()
     private val pressed = AtomicInteger()
     private val restart = AtomicReference<Restart?>(Restart(null, 0))
@@ -166,7 +174,18 @@ internal class GameRenderer(
     }
 
     fun releaseGl() {
-        graphics.dispose()
+        // Only issue GL delete calls when an EGL context is actually current on this thread.
+        if (!glReady) return
+        if (EGL14.eglGetCurrentContext() == EGL14.EGL_NO_CONTEXT) {
+            glReady = false
+            return
+        }
+        glReady = false
+        try {
+            graphics.dispose()
+        } catch (e: RuntimeException) {
+            Log.w("RustArcade", "GL release skipped", e)
+        }
     }
 
     private fun start(request: Restart) {
@@ -175,6 +194,7 @@ internal class GameRenderer(
         ready = true
         seek.set(null)
         ended = false
+        historySent = false
         elapsed = 0f
         podiumTime = 0f
         last = 0L
@@ -231,8 +251,10 @@ internal class GameRenderer(
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
             graphics.init()
+            glReady = true
             previewRoadId = -1
         } catch (e: Exception) {
+            glReady = false
             fail(e)
         }
     }
@@ -332,6 +354,7 @@ internal class GameRenderer(
                 tone = when {
                     events and 2 != 0 -> 145
                     events and (4 or 1) != 0 -> 165
+                    events and 131072 != 0 -> 920
                     events and 65536 != 0 -> 880
                     events and 4096 != 0 -> 820
                     events and 16 != 0 -> 680
@@ -342,6 +365,7 @@ internal class GameRenderer(
                 }
                 val message = when {
                     events and 32768 != 0 -> "完美起步"
+                    events and 131072 != 0 -> "漂移涡轮！"
                     events and 65536 != 0 -> "精准压弯  +12 氮气"
                     events and 4096 != 0 -> "加速门  +14"
                     events and 16384 != 0 -> "尾流超车"
@@ -360,7 +384,7 @@ internal class GameRenderer(
                     noticeUntil = elapsed + 0.95f
                 }
                 if (events and 7 != 0) damage = 0.21f
-                feedback = feedback || events and (31 or 4096 or 32) != 0
+                feedback = feedback || events and (31 or 4096 or 32 or 131072) != 0
                 ended = data[4] > 0
                 if (ended) result = store.finish(plan, data, r.results().floats(), recording)
             }
@@ -422,10 +446,18 @@ internal class GameRenderer(
                             }
                         }
                         graphics.garage(cfg, angle, showTracks, garageDetail, dt.coerceAtMost(0.05f), elapsed)
+                        if (!firstFrameSent) {
+                            firstFrameSent = true
+                            onFirstFrame()
+                        }
                         return
                     }
                     drive(race!!, plan, if (plan.replay) dt else simDt, keys, edge)
                 }
+            }
+            if (!firstFrameSent) {
+                firstFrameSent = true
+                onFirstFrame()
             }
             frames++
             if (now - sampleStart >= 1_000_000_000L) {
@@ -434,8 +466,10 @@ internal class GameRenderer(
                 frames = 0
                 simTime = 0L
                 sampleStart = now
+                if (!paused && !ended) onFpsSample(fps)
             }
-            if (feedback || ended || tone != 0 || now - notified > 85_000_000L || (active.plan?.replay == true)) {
+            val replayTick = active.plan?.replay == true && now - notified > 60_000_000L
+            if (feedback || ended || tone != 0 || now - notified > 85_000_000L || replayTick) {
                 report(status().copy(fps = fps, ended = ended, tone = tone, ms = simMs, hurt = damage > 0f, generation = active.generation), feedback)
                 notified = now
             }
@@ -486,8 +520,12 @@ internal class GameRenderer(
             else -> 0
         }
         val dots = FloatArray(if (plan.solo) 1 else 8) { s[17 + 32 * it] }
-        val note = if (plan.replay) null else race?.guidance()?.floats()
+        val note = if (plan.replay) null else race?.guidance()?.let { raw ->
+            guidanceBuf = raw.floats(guidanceBuf)
+            guidanceBuf
+        }
         val braking = note != null && note[2] > 0f
+        val driftCharge = (note?.getOrNull(5) ?: 0f).coerceIn(0f, 1f)
         val corner = if (note != null && plan.setup.guide && s[0] > .8f && s[30] == 0f &&
             note[1] != 0f && note[0] <= max(75f, s[16] * 2.15f)) {
             val direction = if (note[1] < 0f) "↰" else "↱"
@@ -495,6 +533,10 @@ internal class GameRenderer(
             "$direction  ${(abs(note[1]) / 5f).roundToInt() * 5} km/h   $distance"
         } else ""
         val won = ended && !plan.solo && result?.order?.firstOrNull() == 0
+        val history = if (ended && !historySent) {
+            historySent = true
+            speedHistory.toFloatArray()
+        } else floatArrayOf()
         return Hud(
             text = summary,
             boost = s[24] > 0f,
@@ -506,6 +548,7 @@ internal class GameRenderer(
             countdownLamp = lamp,
             hp = s[21],
             nitro = s[23],
+            driftCharge = driftCharge,
             progress = if (plan.replay && reference != null) (s[0] / reference!!.duration).coerceIn(0f, 1f) else (s[17] / (s[2] * s[3])).coerceIn(0f, 1f),
             speed = (s[16] * 3.6f).toInt(),
             slip = s[20],
@@ -519,8 +562,8 @@ internal class GameRenderer(
             road = road,
             dots = dots,
             ghostDist = ghostDist,
-            tags = riderTags.toList(),
-            history = if (ended) speedHistory.toFloatArray() else floatArrayOf(),
+            tags = if (riderTags.isEmpty()) emptyList() else riderTags.toList(),
+            history = history,
             deltaMs = delta,
             endedWon = won,
         )

@@ -96,22 +96,29 @@ private fun Pedals(cfg: Setup, renderer: GameRenderer, modifier: Modifier) {
 }
 
 @Composable
-internal fun MotoPads(cfg: Setup, solo: Boolean, hud: Hud, renderer: GameRenderer, modifier: Modifier) {
+internal fun MotoPads(cfg: Setup, solo: Boolean, weapon: Int, item: Int, renderer: GameRenderer, modifier: Modifier) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val width = minOf(194.dp, (maxWidth - 8.dp) / 2)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val wide = maxWidth >= 600.dp
+        val width = if (wide) {
+            minOf(256.dp, (maxWidth - 32.dp) * 0.30f)
+        } else {
+            minOf(194.dp, (maxWidth - 8.dp) / 2)
+        }
+        val stripHeight = if (wide) 68.dp else 62.dp
+        val edgePad = if (wide) 12.dp else 0.dp
+        Column(Modifier.padding(horizontal = edgePad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!solo) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Row {
                     Pad("左击", 32, renderer)
-                    Pad(weapons[hud.weapon.coerceIn(0, 3)], 128, renderer)
+                    Pad(weapons[weapon.coerceIn(0, 3)], 128, renderer)
                 }
                 Row {
-                    Pad(items[hud.item.coerceIn(0, 4)], 256, renderer, dimmed = hud.item == 0)
+                    Pad(items[item.coerceIn(0, 4)], 256, renderer, dimmed = item == 0)
                     Pad("右击", 64, renderer)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val strip = Modifier.width(width).height(62.dp)
+                val strip = Modifier.width(width).height(stripHeight)
                 if (cfg.mirror) Pedals(cfg, renderer, strip)
                 Steering(renderer, strip)
                 if (!cfg.mirror) Pedals(cfg, renderer, strip)

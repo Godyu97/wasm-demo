@@ -32,9 +32,11 @@ internal val weaponTips = listOf(
     "攻击范围最远，出手较慢",
     "单次伤害最高，能击退对手",
 )
-internal val items = listOf("空", "氮气", "油污", "脉冲", "修复")
-internal val paint = listOf(0xFCEE0A, 0xF23A38, 0x00BCCD, 0xE3E5F7, 0xAC51FE, 0x485363, 0xFF9C29)
+internal val items = listOf("空", "涡轮", "油污", "脉冲", "修复")
+internal val paint = listOf(0xFCEE0A, 0xF23A38, 0x00BCCD, 0xE3E5F7, 0xAC51FE, 0x485363, 0xFF9C29, 0x16F2B3)
 internal val neon = listOf(0x00F0FF, 0xFF2255, 0xFFAD25, 0xAD75FF, 0xACFF50, 0xFC42BF)
+internal val neonCupTracks = listOf(0, 1, 2)
+internal val worldTourTracks = listOf(3, 4, 5, 6)
 internal val names = listOf("你", "Viper", "Blaze", "Nova", "Ghost", "Havoc", "Jinx", "Rook")
 internal val targets = listOf(
     listOf(39, 45, 56), listOf(48, 55, 67), listOf(56, 62, 72),
@@ -58,7 +60,7 @@ internal fun raceTime(time: Float): String {
 }
 
 internal enum class Event(val title: String) {
-    QUICK("快速赛"), CUP("霓虹杯"), TRIAL("计时挑战"), REPLAY("幽灵回放")
+    QUICK("快速赛"), CUP("霓虹杯"), WORLD_TOUR("世界巡回杯"), TRIAL("计时挑战"), REPLAY("幽灵回放")
 }
 
 internal data class Setup(
@@ -75,35 +77,48 @@ internal data class Setup(
     val opacity: Int = 85,
     val mirror: Boolean = false,
     val sensitivity: Int = 1,
+    val engineVol: Float = 0.8f,
+    val musicVol: Float = 0.45f,
+    val sfxVol: Float = 0.8f,
+    val showFps: Boolean = false,
 )
 
 internal data class RacePlan(val event: Event, val setup: Setup) {
     val solo get() = event == Event.TRIAL || event == Event.REPLAY
     val replay get() = event == Event.REPLAY
+    val isCup get() = event == Event.CUP || event == Event.WORLD_TOUR
     val key get() = "time.${setup.track}.${if (solo) 0 else setup.laps}"
 }
 
 internal val cupPoints = listOf(15, 12, 10, 8, 6, 4, 2, 1)
 internal data class Standing(val id: Int, val total: Int, val last: Int)
-internal data class Cup(val level: Int = 0, val rounds: List<List<Int>> = emptyList()) {
+internal data class Cup(
+    val level: Int = 0,
+    val rounds: List<List<Int>> = emptyList(),
+    val tracks: List<Int> = neonCupTracks,
+) {
+    val totalRounds get() = tracks.size
     val table
         get() = names.indices.map { id ->
             Standing(id, rounds.sumOf { cupPoints[it.indexOf(id)] }, rounds.lastOrNull()?.indexOf(id) ?: id)
         }.sortedWith(compareByDescending<Standing> { it.total }.thenBy { it.last })
     val rank get() = table.indexOfFirst { it.id == 0 } + 1
-    val active get() = rounds.size in 1..2
-    fun plan(setup: Setup) = setup.copy(track = if (active) rounds.size else 0, laps = 2, level = if (active) level else setup.level)
+    val active get() = rounds.size in 1 until tracks.size
+    val finished get() = rounds.size == tracks.size
+    val nextTrack get() = tracks.getOrElse(rounds.size) { tracks.first() }
+    fun plan(setup: Setup) = setup.copy(track = nextTrack, laps = 2, level = if (active) level else setup.level)
     fun append(plan: Setup, order: List<Int>): Cup {
         val previous = if (active) rounds else emptyList()
-        require(previous.size == plan.track && order.sorted() == names.indices.toList())
-        return Cup(plan.level, previous + listOf(order))
+        require(previous.size < tracks.size && tracks[previous.size] == plan.track && order.sorted() == names.indices.toList())
+        return Cup(plan.level, previous + listOf(order), tracks)
     }
 
     companion object {
-        fun read(level: Int, raw: String): Cup {
-            if (raw.length !in 8..24 || raw.length % 8 != 0 || level !in 0..2) return Cup()
+        fun read(level: Int, raw: String, tracks: List<Int> = neonCupTracks): Cup {
+            val maxLen = tracks.size * 8
+            if (raw.length !in 8..maxLen || raw.length % 8 != 0 || level !in 0..2) return Cup(tracks = tracks)
             val rounds = raw.chunked(8).map { row -> row.map { it - '0' } }
-            return if (rounds.all { it.sorted() == names.indices.toList() }) Cup(level, rounds) else Cup()
+            return if (rounds.all { it.sorted() == names.indices.toList() }) Cup(level, rounds, tracks) else Cup(tracks = tracks)
         }
     }
 }
@@ -196,25 +211,44 @@ internal class Trace {
 
 internal class MotoStore(private val prefs: SharedPreferences) {
     private fun int(key: String, max: Int) = prefs.getInt(key, 0).takeIf { it in 0..max } ?: 0
-    val cup get() = Cup.read(int("cupLevel", 2), prefs.getString("rounds", null).orEmpty())
+    private fun unitFloat(key: String, default: Float) =
+        prefs.getFloat(key, default).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: default
+    val cup get() = Cup.read(int("cupLevel", 2), prefs.getString("rounds", null).orEmpty(), neonCupTracks)
+    val worldTour get() = Cup.read(int("wtCupLevel", 2), prefs.getString("wtRounds", null).orEmpty(), worldTourTracks)
     val rank get() = int("rank", 8)
+    val worldTourRank get() = int("wtRank", 8)
     val wins get() = int("wins", Int.MAX_VALUE)
     val unlocked get() = rank in 1..3
-    fun setup() = Setup(
-        track = int("track", circuits.lastIndex),
-        weapon = int("weapon", 3),
-        body = int("body", if (unlocked) 6 else 5),
-        lights = int("lights", 5),
-        tune = int("tune", 2),
-        level = int("level", 2),
-        laps = int("laps", 3).coerceAtLeast(1),
-        auto = prefs.getBoolean("auto", true),
-        guide = prefs.getBoolean("guide", true),
-        quality = prefs.getInt("quality", 2).coerceIn(0, 3),
-        mirror = prefs.getBoolean("mirror", false),
-        sensitivity = prefs.getInt("sensitivity", 1).coerceIn(0, 2),
-        opacity = prefs.getInt("opacity", 85).coerceIn(30, 100),
-    )
+    val worldTourUnlocked get() = worldTourRank in 1..3
+    val worldTourChampion get() = worldTourRank == 1
+    fun cupFor(event: Event) = if (event == Event.WORLD_TOUR) worldTour else cup
+    fun isPaintUnlocked(index: Int) = when (index) {
+        6 -> unlocked
+        7 -> worldTourUnlocked
+        else -> index in 0..5
+    }
+    fun setup(): Setup {
+        val rawBody = int("body", paint.lastIndex)
+        return Setup(
+            track = int("track", circuits.lastIndex),
+            weapon = int("weapon", 3),
+            body = if (isPaintUnlocked(rawBody)) rawBody else 0,
+            lights = int("lights", 5),
+            tune = int("tune", 2),
+            level = int("level", 2),
+            laps = int("laps", 3).coerceAtLeast(1),
+            auto = prefs.getBoolean("auto", true),
+            guide = prefs.getBoolean("guide", true),
+            quality = prefs.getInt("quality", 2).coerceIn(0, 3),
+            mirror = prefs.getBoolean("mirror", false),
+            sensitivity = prefs.getInt("sensitivity", 1).coerceIn(0, 2),
+            opacity = prefs.getInt("opacity", 85).coerceIn(30, 100),
+            engineVol = unitFloat("engineVol", 0.8f),
+            musicVol = unitFloat("musicVol", 0.45f),
+            sfxVol = unitFloat("sfxVol", 0.8f),
+            showFps = prefs.getBoolean("showFps", false),
+        )
+    }
 
     fun save(s: Setup) = prefs.edit {
         putInt("track", s.track)
@@ -230,9 +264,14 @@ internal class MotoStore(private val prefs: SharedPreferences) {
         putInt("opacity", s.opacity)
         putBoolean("mirror", s.mirror)
         putInt("sensitivity", s.sensitivity)
+        putFloat("engineVol", s.engineVol.coerceIn(0f, 1f))
+        putFloat("musicVol", s.musicVol.coerceIn(0f, 1f))
+        putFloat("sfxVol", s.sfxVol.coerceIn(0f, 1f))
+        putBoolean("showFps", s.showFps)
     }
 
     fun resetCup() = prefs.edit { remove("rounds") }
+    fun resetWorldTour() = prefs.edit { remove("wtRounds") }
 
     fun best(plan: RacePlan) = prefs.getFloat(plan.key, 0f).takeIf { it.isFinite() && it > 0f } ?: 0f
     fun lap(track: Int) = prefs.getFloat("lap.$track", 0f)
@@ -259,9 +298,17 @@ internal class MotoStore(private val prefs: SharedPreferences) {
                     val next = cup.append(plan.setup, order)
                     putInt("cupLevel", next.level)
                     putString("rounds", next.rounds.joinToString("") { it.joinToString("") })
-                    if (next.rounds.size == 3) {
+                    if (next.finished) {
                         prize = !unlocked && next.rank <= 3
                         putInt("rank", if (rank == 0) next.rank else min(rank, next.rank))
+                    }
+                } else if (plan.event == Event.WORLD_TOUR) {
+                    val next = worldTour.append(plan.setup, order)
+                    putInt("wtCupLevel", next.level)
+                    putString("wtRounds", next.rounds.joinToString("") { it.joinToString("") })
+                    if (next.finished) {
+                        prize = !worldTourUnlocked && next.rank <= 3
+                        putInt("wtRank", if (worldTourRank == 0) next.rank else min(worldTourRank, next.rank))
                     }
                 }
             }

@@ -10,6 +10,14 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.Surface as DisplaySurface
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -40,15 +48,283 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
 
 private val populations = listOf(50, 200, 600, 1200)
+
+// Fine-grained observable state holder so 85ms telemetry ticks only recompose
+// the tiny HUD leaves that read each changed field instead of the whole GameScreen.
+@Stable
+internal class HudState {
+    var text by mutableStateOf("")
+    var fps by mutableIntStateOf(0)
+    var ms by mutableFloatStateOf(0f)
+    var scale by mutableFloatStateOf(1f)
+    var ended by mutableStateOf(false)
+    var endedWon by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    var result by mutableStateOf<RaceResult?>(null)
+    var ready by mutableStateOf(false)
+    var district by mutableStateOf("")
+    var kills by mutableIntStateOf(0)
+    var combo by mutableIntStateOf(0)
+    var live by mutableIntStateOf(0)
+    var cooldowns by mutableStateOf<List<Float>>(emptyList())
+    var cue by mutableStateOf("")
+    var corner by mutableStateOf("")
+    var brake by mutableStateOf(false)
+    var apexes by mutableStateOf("")
+    var countdownLamp by mutableIntStateOf(0)
+    var hp by mutableFloatStateOf(100f)
+    var nitro by mutableFloatStateOf(0f)
+    var driftCharge by mutableFloatStateOf(0f)
+    var hurt by mutableStateOf(false)
+    var progress by mutableFloatStateOf(0f)
+    var speed by mutableIntStateOf(0)
+    var boost by mutableStateOf(false)
+    var slip by mutableFloatStateOf(0f)
+    var timer by mutableFloatStateOf(0f)
+    var position by mutableIntStateOf(1)
+    var lap by mutableIntStateOf(1)
+    var laps by mutableIntStateOf(1)
+    var weapon by mutableIntStateOf(0)
+    var item by mutableIntStateOf(0)
+    var road by mutableStateOf<Road?>(null)
+    var dots by mutableStateOf<FloatArray?>(null)
+    var ghostDist by mutableFloatStateOf(-1f)
+    var tags by mutableStateOf<List<RiderTag>>(emptyList())
+    var history by mutableStateOf(floatArrayOf())
+    var deltaMs by mutableStateOf<Int?>(null)
+    var firstFrame by mutableStateOf(false)
+    var audioHud by mutableStateOf(Hud())
+    private var lastAudioSpeed = -10
+    private var lastAudioSlip = -1f
+    private var lastAudioBoost = false
+    private var lastAudioEnded = false
+
+    fun reset() {
+        text = ""
+        fps = 0
+        ms = 0f
+        ended = false
+        endedWon = false
+        failed = false
+        result = null
+        ready = false
+        district = ""
+        kills = 0
+        combo = 0
+        live = 0
+        cooldowns = emptyList()
+        cue = ""
+        corner = ""
+        brake = false
+        apexes = ""
+        countdownLamp = 0
+        hp = 100f
+        nitro = 0f
+        driftCharge = 0f
+        hurt = false
+        progress = 0f
+        speed = 0
+        boost = false
+        slip = 0f
+        timer = 0f
+        position = 1
+        lap = 1
+        laps = 1
+        weapon = 0
+        item = 0
+        road = null
+        dots = null
+        ghostDist = -1f
+        tags = emptyList()
+        history = floatArrayOf()
+        deltaMs = null
+        audioHud = Hud()
+        lastAudioSpeed = -10
+        lastAudioSlip = -1f
+        lastAudioBoost = false
+        lastAudioEnded = false
+    }
+
+    fun apply(h: Hud) {
+        if (text != h.text) text = h.text
+        if (fps != h.fps) fps = h.fps
+        if (abs(ms - h.ms) >= 0.01f) ms = h.ms
+        if (ended != h.ended) ended = h.ended
+        if (endedWon != h.endedWon) endedWon = h.endedWon
+        if (failed != h.failed) failed = h.failed
+        if (result !== h.result) result = h.result
+        if (ready != h.ready) ready = h.ready
+        if (district != h.district) district = h.district
+        if (kills != h.kills) kills = h.kills
+        if (combo != h.combo) combo = h.combo
+        if (live != h.live) live = h.live
+        if (cooldowns != h.cooldowns) cooldowns = h.cooldowns
+        if (cue != h.cue) cue = h.cue
+        if (corner != h.corner) corner = h.corner
+        if (brake != h.brake) brake = h.brake
+        if (apexes != h.apexes) apexes = h.apexes
+        if (countdownLamp != h.countdownLamp) countdownLamp = h.countdownLamp
+        if (abs(hp - h.hp) >= 0.2f || h.hp <= 0f || h.hp >= 100f) hp = h.hp
+        if (abs(nitro - h.nitro) >= 0.2f || h.nitro <= 0f || h.nitro >= 100f) nitro = h.nitro
+        if (abs(driftCharge - h.driftCharge) >= 0.01f || h.driftCharge == 0f) driftCharge = h.driftCharge
+        if (hurt != h.hurt) hurt = h.hurt
+        if (abs(progress - h.progress) >= 0.002f || h.ended) progress = h.progress
+        if (speed != h.speed) speed = h.speed
+        if (boost != h.boost) boost = h.boost
+        if (abs(slip - h.slip) >= 0.02f) slip = h.slip
+        if (abs(timer - h.timer) >= 0.01f || h.timer == 0f) timer = h.timer
+        if (position != h.position) position = h.position
+        if (lap != h.lap) lap = h.lap
+        if (laps != h.laps) laps = h.laps
+        if (weapon != h.weapon) weapon = h.weapon
+        if (item != h.item) item = h.item
+        if (road !== h.road) road = h.road
+        dots = h.dots
+        if (ghostDist != h.ghostDist) ghostDist = h.ghostDist
+        if (tags.isNotEmpty() || h.tags.isNotEmpty()) tags = h.tags
+        if (h.history.isNotEmpty()) history = h.history
+        if (deltaMs != h.deltaMs) deltaMs = h.deltaMs
+
+        val audioChanged = h.events != 0 || h.tone != 0 || h.ended != lastAudioEnded ||
+            h.boost != lastAudioBoost || abs(h.speed - lastAudioSpeed) >= 2 ||
+            abs(h.slip - lastAudioSlip) >= 0.04f
+        if (audioChanged) {
+            lastAudioSpeed = h.speed
+            lastAudioSlip = h.slip
+            lastAudioBoost = h.boost
+            lastAudioEnded = h.ended
+            audioHud = h
+        }
+    }
+
+    fun toMenuHud(): Hud = Hud(
+        text = text,
+        fps = fps,
+        ended = ended,
+        failed = failed,
+        result = result,
+        apexes = apexes,
+        timer = timer,
+        history = history,
+        endedWon = endedWon,
+        driftCharge = driftCharge,
+    )
+}
+
+// Dynamic internal GL resolution scaler (0.72x..1.0x) via holder.setFixedSize.
+// Keeps Compose HUD at full native display resolution while relieving GPU fill-rate on slower devices.
+private class DynamicScaler(
+    private val surface: GLSurfaceView,
+    private val onScaleChanged: (Float) -> Unit,
+) {
+    private var nativeW = 0
+    private var nativeH = 0
+    private var appliedW = 0
+    private var appliedH = 0
+    private var currentScale = 1f
+    private var maxScale = 1f
+    private var lowStreak = 0
+    private var highStreak = 0
+    private var lastChangeNs = 0L
+    private var qualityTier = 2
+
+    fun onLayout(w: Int, h: Int) {
+        if (w < 320 || h < 320) return
+        if (w == nativeW && h == nativeH) return
+        nativeW = w
+        nativeH = h
+        configureInitial(qualityTier, force = true)
+    }
+
+    fun setQuality(tier: Int) {
+        if (qualityTier == tier && appliedW > 0) return
+        qualityTier = tier
+        if (nativeW > 0 && nativeH > 0) configureInitial(tier, force = true)
+    }
+
+    private fun configureInitial(tier: Int, force: Boolean) {
+        val pixels = nativeW.toLong() * nativeH.toLong()
+        maxScale = when (tier) {
+            0 -> 0.82f
+            1 -> 0.90f
+            else -> 1.0f
+        }
+        val initial = when (tier) {
+            0 -> 0.74f
+            1 -> 0.84f
+            2 -> if (pixels > 2_200_000L) 0.88f else 1.0f
+            else -> 1.0f
+        }.coerceIn(MIN_SCALE, maxScale)
+        if (force || currentScale > maxScale) {
+            lowStreak = 0
+            highStreak = 0
+            apply(initial)
+        }
+    }
+
+    fun onFpsSample(fps: Int) {
+        if (nativeW == 0 || nativeH == 0 || fps <= 0) return
+        val now = System.nanoTime()
+        if (now - lastChangeNs < COOLDOWN_NS) return
+        when {
+            fps < 30 -> {
+                lowStreak = 0
+                highStreak = 0
+                apply((currentScale - 0.08f).coerceAtLeast(MIN_SCALE))
+            }
+            fps < 42 -> {
+                lowStreak++
+                highStreak = 0
+                if (lowStreak >= 2) {
+                    lowStreak = 0
+                    apply((currentScale - 0.06f).coerceAtLeast(MIN_SCALE))
+                }
+            }
+            fps >= 54 -> {
+                highStreak++
+                lowStreak = 0
+                if (highStreak >= 4 && currentScale < maxScale - 0.005f) {
+                    highStreak = 0
+                    apply((currentScale + 0.04f).coerceAtMost(maxScale))
+                }
+            }
+            else -> {
+                lowStreak = 0
+                highStreak = 0
+            }
+        }
+    }
+
+    private fun apply(scale: Float) {
+        val clamped = scale.coerceIn(MIN_SCALE, maxScale)
+        val w = ((nativeW * clamped).roundToInt() and 1.inv()).coerceAtLeast(320)
+        val h = ((nativeH * clamped).roundToInt() and 1.inv()).coerceAtLeast(320)
+        currentScale = clamped
+        lastChangeNs = System.nanoTime()
+        if (abs(w - appliedW) < 4 && abs(h - appliedH) < 4) return
+        appliedW = w
+        appliedH = h
+        if (surface.isAttachedToWindow) {
+            surface.holder.setFixedSize(w, h)
+            onScaleChanged(clamped)
+        }
+    }
+
+    companion object {
+        private const val MIN_SCALE = 0.72f
+        private const val COOLDOWN_NS = 2_000_000_000L
+    }
+}
 
 @Composable
 fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val view = LocalView.current
-    var hud by remember { mutableStateOf(Hud()) }
+    val hudState = remember { HudState() }
     var paused by remember { mutableStateOf(true) }
     var started by remember { mutableStateOf(false) }
     var generation by remember { mutableIntStateOf(0) }
@@ -65,11 +341,28 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
     val arena = mode == Experiment.ARENA
     var zeroG by remember { mutableStateOf(false) }
     var appResumed by remember { mutableStateOf(true) }
+    val surfaceResumed = remember { AtomicBoolean(true) }
+    val scalerHolder = remember { arrayOfNulls<DynamicScaler>(1) }
     val renderer = remember {
-        GameRenderer(mode, context.assets, es3, store) { status, feedback ->
+        GameRenderer(
+            mode = mode,
+            assets = context.assets,
+            instanced = es3,
+            store = store,
+            onFirstFrame = {
+                view.post {
+                    if (view.isAttachedToWindow) hudState.firstFrame = true
+                }
+            },
+            onFpsSample = { fps ->
+                view.post {
+                    if (view.isAttachedToWindow && !paused) scalerHolder[0]?.onFpsSample(fps)
+                }
+            },
+        ) { status, feedback ->
             view.post {
                 if (!view.isAttachedToWindow || (!status.failed && status.generation != generation)) return@post
-                hud = status
+                hudState.apply(status)
                 if (status.ended && plan?.replay != true) paused = true
                 if (feedback && !paused) {
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -77,8 +370,6 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             }
         }
     }
-    LaunchedEffect(cfg.quality) { renderer.qualityTier = cfg.quality }
-    LaunchedEffect(replayOrbit) { renderer.replayOrbit = replayOrbit }
 
     val surface = remember {
         GLSurfaceView(context).apply {
@@ -86,21 +377,37 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             preserveEGLContextOnPause = true
             setRenderer(renderer)
             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+            val scaler = DynamicScaler(this) { s -> hudState.scale = s }
+            scalerHolder[0] = scaler
+            addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+                scaler.onLayout(right - left, bottom - top)
+            }
         }
     }
+    LaunchedEffect(cfg.quality) {
+        renderer.qualityTier = cfg.quality
+        scalerHolder[0]?.setQuality(cfg.quality)
+    }
+    LaunchedEffect(replayOrbit) { renderer.replayOrbit = replayOrbit }
+
     DisposableEffect(surface) {
         onDispose {
-            surface.queueEvent { renderer.releaseGl() }
+            // Only queue GL teardown if the GLThread is active; releaseGl() also checks EGL context.
+            if (surfaceResumed.get()) {
+                surface.queueEvent { renderer.releaseGl() }
+            }
             surface.onPause()
             renderer.close()
         }
     }
     LifecycleResumeEffect(surface) {
         appResumed = true
+        surfaceResumed.set(true)
         surface.onResume()
         surface.requestRender()
         onPauseOrDispose {
             appResumed = false
+            surfaceResumed.set(false)
             renderer.paused = true
             paused = true
             renderer.clearInput()
@@ -108,7 +415,8 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
         }
     }
     val preview = moto && plan == null
-    val podiumOrbit = moto && plan != null && plan?.replay != true && hud.ended
+    val raceEnded by remember { derivedStateOf { hudState.ended } }
+    val podiumOrbit = moto && plan != null && plan?.replay != true && raceEnded
     val keepAnimating = appResumed && (preview || podiumOrbit || !paused || (plan?.replay == true && !replayPaused))
     LaunchedEffect(paused, replayPaused, generation, preview, podiumOrbit, appResumed) {
         renderer.paused = if (plan?.replay == true) replayPaused else (paused && !preview && !podiumOrbit)
@@ -138,7 +446,7 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
     }
 
     fun reset(next: RacePlan?) {
-        hud = Hud()
+        hudState.reset()
         generation++
         plan = next
         replayPaused = false
@@ -149,17 +457,19 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
         surface.requestRender()
     }
 
-    GameAudio(!paused && audio && plan?.replay != true, moto, hud)
+    // TODO(merge): pass cfg.engineVol, cfg.musicVol, cfg.sfxVol once android-gfx ArcadeAudio updates merge.
+    GameAudioHost(!paused && audio && plan?.replay != true, moto, hudState)
     BackHandler(enabled = !paused && !preview) { paused = true }
     val focus = remember { FocusRequester() }
     LaunchedEffect(paused) { if (!paused) focus.requestFocus() }
 
+    val failed by remember { derivedStateOf { hudState.failed } }
     Box(
         Modifier.fillMaxSize().background(Color(0xFF0A0D1A)).onPreviewKeyEvent {
             val key = it.nativeKeyEvent
             val down = key.action == KeyEvent.ACTION_DOWN
             if (key.keyCode == KeyEvent.KEYCODE_P || key.keyCode == KeyEvent.KEYCODE_BUTTON_START) {
-                if (down && key.repeatCount == 0 && started && !hud.ended) paused = !paused
+                if (down && key.repeatCount == 0 && started && !hudState.ended) paused = !paused
                 return@onPreviewKeyEvent true
             }
             if (paused || plan?.replay == true) return@onPreviewKeyEvent false
@@ -186,14 +496,14 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             })
         }
 
-        if (hud.failed) {
+        if (failed) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(hud.text, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(hudState.text, color = Color.White, fontWeight = FontWeight.Bold)
                 Button(onBack) { Text("返回") }
             }
         } else if (paused && moto) {
             MotoMenu(
-                store = store, cfg = cfg, plan = plan, hud = hud, onBack = onBack,
+                store = store, cfg = cfg, plan = plan, hud = hudState.toMenuHud(), onBack = onBack,
                 onModeFlags = { showTracks, detail ->
                     renderer.showTracks = showTracks
                     renderer.garageDetail = detail
@@ -203,6 +513,7 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                     store.save(it)
                     renderer.preview = it
                     renderer.qualityTier = it.quality
+                    scalerHolder[0]?.setQuality(it.quality)
                     surface.requestRender()
                 },
                 start = { reset(it) },
@@ -224,7 +535,7 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         when {
-                            hud.ended -> "战斗结束"
+                            raceEnded -> "战斗结束"
                             started -> "已暂停"
                             arena -> "绯晶术士  ·  暮光之城"
                             else -> mode.title
@@ -233,7 +544,7 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                     )
                     if (arena) {
                         Text(
-                            if (started) "击败 ${hud.kills} 只魔物  ·  击杀可恢复生命" else "左摇杆移动，拖动画面转向。按住连锁自动瞄准，闪现避袭，星环与日蚀清场。",
+                            if (started) "击败 ${hudState.kills} 只魔物  ·  击杀可恢复生命" else "左摇杆移动，拖动画面转向。按住连锁自动瞄准，闪现避袭，星环与日蚀清场。",
                             color = Color.White.copy(0.9f), fontSize = 13.sp, lineHeight = 19.sp,
                         )
                         Text("魔物上限", color = cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -246,7 +557,7 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                         Text("观察 36 个堆叠方块与球体的刚体碰撞。支持切换失重与引爆冲击波。", fontSize = 13.sp, color = Color.White.copy(0.9f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (started && !hud.ended) {
+                        if (started && !raceEnded) {
                             OutlinedButton({ paused = false }, Modifier.weight(1f)) { Text("继续", color = cyan) }
                         }
                         Button(
@@ -260,35 +571,11 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                 }
             }
         } else {
-            // ACTIVE GAMEPLAY HUD
-            if (hud.hurt) {
-                Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0x88FF1838), Color.Transparent, Color.Transparent, Color(0x88FF1838)))))
-            }
+            // ACTIVE GAMEPLAY HUD — every high-frequency field is read inside its own scoped sub-composable.
+            HurtAndLowHpOverlay(hudState, warnLowHp = moto && plan?.replay != true, Modifier.matchParentSize())
 
-            // Projected floating rival tags in Moto race (compact, de-overlapped, max 4 ahead)
-            if (moto && !plan!!.solo && hud.tags.isNotEmpty()) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val wPx = constraints.maxWidth.toFloat()
-                    val hPx = constraints.maxHeight.toFloat()
-                    val placed = ArrayList<Pair<Float, Float>>(4)
-                    for (tag in hud.tags.sortedBy { it.gapM }) {
-                        if (placed.size >= 4) break
-                        val sx = (tag.x * wPx).coerceIn(54f, wPx - 195f)
-                        val sy = (tag.y * hPx).coerceIn(180f, hPx - 360f)
-                        if (placed.any { (px, py) -> abs(sx - px) < 190f && abs(sy - py) < 58f }) continue
-                        placed.add(sx to sy)
-                        Box(
-                            Modifier.offset { IntOffset((sx - 34f).roundToInt(), (sy - 20f).roundToInt()) }
-                                .background(panel.copy(0.62f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(Modifier.size(5.dp).background(Color(tag.color or 0xFF000000.toInt()), CircleShape))
-                                Text("${tag.name} ${tag.gapM}m", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
+            if (moto && !plan!!.solo) {
+                RivalTagsOverlay(hudState)
             }
 
             // Top HUD bar
@@ -299,43 +586,26 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 when {
-                    arena -> ArenaTopHud(hud, density, audio, onBack = { paused = true }, onAudio = { audio = !audio }, onPause = { paused = true }) {
+                    arena -> ArenaTopHud(hudState, density, audio, onBack = { paused = true }, onAudio = { audio = !audio }, onPause = { paused = true }) {
                         density = populations[(populations.indexOf(density) + 1) % populations.size]
                         renderer.density = density
                     }
-                    moto -> MotoTopHud(hud, plan!!, audio, onBack = { paused = true }, onAudio = { audio = !audio }, onPause = { paused = true })
+                    moto -> MotoTopHud(hudState, plan!!, cfg.showFps, audio, onBack = { paused = true }, onAudio = { audio = !audio }, onPause = { paused = true })
                     else -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         FloatingPill("‹ 返回", onClick = onBack)
                         Spacer(Modifier.width(10.dp))
-                        Text(hud.text, Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        PhysicsHeaderText(hudState, Modifier.weight(1f))
                         FloatingPill("暂停") { paused = true }
                     }
                 }
             }
 
             // Center cues: Arena ready hint OR Moto start lights / reward banner
-            if (arena && hud.ready) {
-                Text(
-                    "移动或施法开始战斗   ·   拖动画面转向",
-                    Modifier.align(androidx.compose.ui.BiasAlignment(0f, -0.45f))
-                        .background(panel.copy(0.76f), CircleShape)
-                        .border(1.dp, cyan.copy(0.45f), CircleShape)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                )
+            if (arena) {
+                ArenaReadyHint(hudState, Modifier.align(androidx.compose.ui.BiasAlignment(0f, -0.45f)))
             }
-            if (moto && hud.countdownLamp != 0) {
-                StartTrafficLights(hud.countdownLamp, Modifier.align(androidx.compose.ui.BiasAlignment(0f, -0.48f)))
-            }
-            if (moto && hud.cue.isNotEmpty() && (hud.countdownLamp <= 0 || hud.cue == "已蓄力")) {
-                Text(
-                    hud.cue,
-                    Modifier.align(androidx.compose.ui.BiasAlignment(0f, if (hud.countdownLamp != 0) -0.32f else -0.40f))
-                        .background(panel.copy(0.78f), RoundedCornerShape(8.dp))
-                        .border(1.dp, yellow.copy(0.55f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 14.dp, vertical = 5.dp),
-                    fontSize = 20.sp, color = yellow, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic,
-                )
+            if (moto) {
+                MotoCenterCues(hudState)
             }
 
             // Bottom controls & Moto tachometer dial
@@ -351,21 +621,11 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                     }
                     Experiment.ARENA -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                         Joystick(renderer)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SkillPad("闪现", 2, renderer, hud.cooldowns.getOrNull(1) ?: 0f, 3.0f, cyan, 1)
-                                SkillPad("日蚀", 8, renderer, hud.cooldowns.getOrNull(3) ?: 0f, 8.0f, Color(0xFFFF6E91), 3)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SkillPad("连锁", 1, renderer, 0f, 1f, yellow, 0)
-                                SkillPad("星环", 4, renderer, hud.cooldowns.getOrNull(2) ?: 0f, 5.0f, Color(0xFFD2B5FF), 2)
-                            }
-                        }
+                        ArenaSkillCluster(hudState, renderer)
                     }
                     else -> if (plan?.replay == true) {
-                        ReplayControls(
-                            progress = hud.progress,
-                            timer = hud.timer,
+                        ReplayControlsHost(
+                            state = hudState,
                             playing = !replayPaused,
                             speed = playback,
                             orbit = replayOrbit,
@@ -378,15 +638,110 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                     } else {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val gauge = when {
-                                maxWidth >= 620.dp -> Modifier.align(Alignment.BottomEnd).padding(end = 210.dp, bottom = 6.dp)
+                                maxWidth >= 620.dp -> Modifier.align(Alignment.BottomEnd).padding(end = 280.dp, bottom = 6.dp)
                                 maxWidth >= 480.dp -> Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
                                 else -> Modifier.align(Alignment.BottomEnd).padding(bottom = if (plan?.solo == true) 78.dp else 128.dp)
                             }
-                            TachometerDial(hud.speed, hud.boost, gauge)
-                            MotoPads(cfg, plan?.solo == true, hud, renderer,
+                            DriftChargeOverlay(
+                                state = hudState,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (maxWidth >= 480.dp) 86.dp else 72.dp),
+                            )
+                            TachometerOverlay(hudState, gauge)
+                            MotoPadsHost(cfg, plan?.solo == true, hudState, renderer,
                                 Modifier.align(Alignment.BottomCenter).alpha(touchAlpha))
                         }
                     }
+                }
+            }
+        }
+
+        // Loading overlay shown until the first GL frame renders cleanly.
+        LoadingOverlayHost(mode, hudState, Modifier.matchParentSize())
+    }
+}
+
+@Composable
+private fun GameAudioHost(playing: Boolean, motor: Boolean, state: HudState) {
+    GameAudio(playing, motor, state.audioHud)
+}
+
+@Composable
+private fun LoadingOverlayHost(mode: Experiment, state: HudState, modifier: Modifier) {
+    val visible = !state.firstFrame && !state.failed
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        exit = fadeOut(animationSpec = tween(220)),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color(0xFF070A16)), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    if (mode == Experiment.MOTO) "MOTO RUSH" else mode.title,
+                    color = if (mode == Experiment.MOTO) yellow else cyan,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Black,
+                    fontStyle = if (mode == Experiment.MOTO) FontStyle.Italic else FontStyle.Normal,
+                    letterSpacing = 2.sp,
+                )
+                LinearProgressIndicator(
+                    modifier = Modifier.width(160.dp).height(4.dp),
+                    color = cyan,
+                    trackColor = Color.White.copy(0.16f),
+                )
+                Text("正在初始化引擎…", color = Color.White.copy(0.72f), fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HurtAndLowHpOverlay(state: HudState, warnLowHp: Boolean, modifier: Modifier) {
+    val hurt = state.hurt
+    val lowHp = warnLowHp && state.hp in 0.01f..25f
+    if (!hurt && !lowHp) return
+    if (hurt) {
+        Box(modifier.background(Brush.horizontalGradient(listOf(Color(0x88FF1838), Color.Transparent, Color.Transparent, Color(0x88FF1838)))))
+    }
+    if (lowHp) {
+        val pulse = rememberInfiniteTransition(label = "lowHp")
+        val alpha by pulse.animateFloat(
+            initialValue = 0.14f,
+            targetValue = 0.48f,
+            animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "lowHpAlpha",
+        )
+        Box(
+            modifier.background(
+                Brush.horizontalGradient(
+                    listOf(Color(0xFFFF1A3C).copy(alpha), Color.Transparent, Color.Transparent, Color(0xFFFF1A3C).copy(alpha))
+                )
+            )
+        )
+    }
+}
+
+@Composable
+private fun RivalTagsOverlay(state: HudState) {
+    val tags = state.tags
+    if (tags.isEmpty()) return
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wPx = constraints.maxWidth.toFloat()
+        val hPx = constraints.maxHeight.toFloat()
+        val placed = ArrayList<Pair<Float, Float>>(4)
+        for (tag in tags.sortedBy { it.gapM }) {
+            if (placed.size >= 4) break
+            val sx = (tag.x * wPx).coerceIn(54f, wPx - 195f)
+            val sy = (tag.y * hPx).coerceIn(180f, hPx - 360f)
+            if (placed.any { (px, py) -> abs(sx - px) < 190f && abs(sy - py) < 58f }) continue
+            placed.add(sx to sy)
+            Box(
+                Modifier.offset { IntOffset((sx - 34f).roundToInt(), (sy - 20f).roundToInt()) }
+                    .background(panel.copy(0.62f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(5.dp).background(Color(tag.color or 0xFF000000.toInt()), CircleShape))
+                    Text("${tag.name} ${tag.gapM}m", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -394,7 +749,139 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
 }
 
 @Composable
-private fun ArenaTopHud(hud: Hud, density: Int, audio: Boolean, onBack: () -> Unit, onAudio: () -> Unit, onPause: () -> Unit, onCycleDensity: () -> Unit) {
+private fun PhysicsHeaderText(state: HudState, modifier: Modifier) {
+    Text(state.text, modifier, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+}
+
+@Composable
+private fun ArenaReadyHint(state: HudState, modifier: Modifier) {
+    if (!state.ready) return
+    Text(
+        "移动或施法开始战斗   ·   拖动画面转向",
+        modifier
+            .background(panel.copy(0.76f), CircleShape)
+            .border(1.dp, cyan.copy(0.45f), CircleShape)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+    )
+}
+
+@Composable
+private fun ArenaSkillCluster(state: HudState, renderer: GameRenderer) {
+    val cds = state.cooldowns
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkillPad("闪现", 2, renderer, cds.getOrNull(1) ?: 0f, 3.0f, cyan, 1)
+            SkillPad("日蚀", 8, renderer, cds.getOrNull(3) ?: 0f, 8.0f, Color(0xFFFF6E91), 3)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkillPad("连锁", 1, renderer, 0f, 1f, yellow, 0)
+            SkillPad("星环", 4, renderer, cds.getOrNull(2) ?: 0f, 5.0f, Color(0xFFD2B5FF), 2)
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.MotoCenterCues(state: HudState) {
+    val lamp = state.countdownLamp
+    val cue = state.cue
+    if (lamp != 0) {
+        StartTrafficLights(lamp, Modifier.align(androidx.compose.ui.BiasAlignment(0f, -0.58f)))
+    }
+    if (cue.isNotEmpty() && (lamp <= 0 || cue == "已蓄力")) {
+        val boostToast = cue.contains("漂移涡轮")
+        Text(
+            cue,
+            Modifier.align(androidx.compose.ui.BiasAlignment(0f, if (lamp != 0) -0.42f else -0.46f))
+                .background(panel.copy(0.82f), RoundedCornerShape(8.dp))
+                .border(1.dp, (if (boostToast) cyan else yellow).copy(0.65f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 14.dp, vertical = 5.dp),
+            fontSize = 20.sp,
+            color = if (boostToast) cyan else yellow,
+            fontWeight = FontWeight.Black,
+            fontStyle = FontStyle.Italic,
+        )
+    }
+}
+
+@Composable
+private fun DriftChargeOverlay(state: HudState, modifier: Modifier) {
+    val charge = state.driftCharge
+    if (charge <= 0.02f) return
+    val tierLabel = when {
+        charge >= 0.92f -> "T3 满蓄力"
+        charge >= 0.65f -> "T2 漂移"
+        charge >= 0.35f -> "T1 漂移"
+        else -> "漂移蓄氮"
+    }
+    val fillColor = when {
+        charge >= 0.92f -> Color(0xFFFF52A8)
+        charge >= 0.65f -> yellow
+        else -> cyan
+    }
+    Column(
+        modifier
+            .background(panel.copy(0.76f), RoundedCornerShape(10.dp))
+            .border(1.dp, fillColor.copy(0.58f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(tierLabel, color = fillColor, fontSize = 10.sp, fontWeight = FontWeight.Black)
+        Box(Modifier.width(126.dp).height(6.dp).background(Color.White.copy(0.18f), CircleShape)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(charge.coerceIn(0f, 1f)).background(fillColor, CircleShape))
+            // Tier tick marks at 0.35, 0.65, 0.92
+            listOf(0.35f, 0.65f, 0.92f).forEach { mark ->
+                Box(
+                    Modifier.fillMaxHeight()
+                        .fillMaxWidth(mark)
+                        .wrapContentWidth(Alignment.End)
+                        .width(1.dp)
+                        .background(Color.Black.copy(0.55f))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TachometerOverlay(state: HudState, modifier: Modifier) {
+    TachometerDial(state.speed, state.boost, modifier)
+}
+
+@Composable
+private fun MotoPadsHost(cfg: Setup, solo: Boolean, state: HudState, renderer: GameRenderer, modifier: Modifier) {
+    MotoPads(cfg, solo, state.weapon, state.item, renderer, modifier)
+}
+
+@Composable
+private fun ReplayControlsHost(
+    state: HudState,
+    playing: Boolean,
+    speed: Float,
+    orbit: Boolean,
+    onSeek: (Float) -> Unit,
+    onTogglePlay: () -> Unit,
+    onSpeed: (Float) -> Unit,
+    onOrbit: () -> Unit,
+    onExit: () -> Unit,
+) {
+    ReplayControls(
+        progress = state.progress,
+        timer = state.timer,
+        playing = playing,
+        speed = speed,
+        orbit = orbit,
+        onSeek = onSeek,
+        onTogglePlay = onTogglePlay,
+        onSpeed = onSpeed,
+        onOrbit = onOrbit,
+        onExit = onExit,
+    )
+}
+
+@Composable
+private fun ArenaTopHud(state: HudState, density: Int, audio: Boolean, onBack: () -> Unit, onAudio: () -> Unit, onPause: () -> Unit, onCycleDensity: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FloatingPill("‹", onClick = onBack)
@@ -415,32 +902,32 @@ private fun ArenaTopHud(hud: Hud, density: Int, audio: Boolean, onBack: () -> Un
                 Column(Modifier.weight(1f)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("绯晶术士", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("${ceil(hud.hp).toInt()} / 100", color = Color(0xFFFF8AA6), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("${ceil(state.hp).toInt()} / 100", color = Color(0xFFFF8AA6), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
-                    Meter(hud.hp, Color(0xFFFF4B7A), Modifier.fillMaxWidth().padding(top = 2.dp))
+                    Meter(state.hp, Color(0xFFFF4B7A), Modifier.fillMaxWidth().padding(top = 2.dp))
                 }
             }
             // Kills + combo badge
             Column(horizontalAlignment = Alignment.End) {
-                Text("击败 ${hud.kills}", color = yellow, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                if (hud.combo > 1) Text("×${hud.combo} 连击", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("击败 ${state.kills}", color = yellow, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                if (state.combo > 1) Text("×${state.combo} 连击", color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
             FloatingPill(if (audio) "音" else "静", cyan, onAudio)
             FloatingPill("暂停", onClick = onPause)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "✦  ${hud.district}  ✦",
+                "✦  ${state.district}  ✦",
                 Modifier.background(panel.copy(0.58f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
                 color = Color(0xFFFFD8A8), fontSize = 11.sp, fontWeight = FontWeight.Bold,
             )
             Text(
-                "${if (hud.fps > 0) "${hud.fps}" else "—"} FPS · Rust ${String.format(Locale.ROOT, "%.2f", hud.ms)} ms",
+                "${if (state.fps > 0) "${state.fps}" else "—"} FPS · Rust ${String.format(Locale.ROOT, "%.2f", state.ms)} ms",
                 Modifier.background(panel.copy(0.58f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
                 color = cyan, fontSize = 10.sp, fontFamily = FontFamily.Monospace,
             )
             Text(
-                "魔物 ${hud.live}/$density ▾",
+                "魔物 ${state.live}/$density ▾",
                 Modifier.clickable(onClick = onCycleDensity).background(panel.copy(0.68f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
                 color = cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold,
             )
@@ -449,53 +936,116 @@ private fun ArenaTopHud(hud: Hud, density: Int, audio: Boolean, onBack: () -> Un
 }
 
 @Composable
-private fun MotoTopHud(hud: Hud, plan: RacePlan, audio: Boolean, onBack: () -> Unit, onAudio: () -> Unit, onPause: () -> Unit) {
+private fun MotoTopHud(state: HudState, plan: RacePlan, showFps: Boolean, audio: Boolean, onBack: () -> Unit, onAudio: () -> Unit, onPause: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FloatingPill("‹", large = true, onClick = onBack)
-                if (plan.replay) {
-                    Text("幽灵回放", color = cyan, fontWeight = FontWeight.Black, fontSize = 16.sp, fontStyle = FontStyle.Italic)
-                } else if (plan.solo) {
-                    Text("计时挑战", color = yellow, fontWeight = FontWeight.Black, fontSize = 15.sp, fontStyle = FontStyle.Italic)
-                } else {
-                    Text("P${hud.position}/8", color = yellow, fontWeight = FontWeight.Black, fontSize = 19.sp, fontStyle = FontStyle.Italic)
-                    Text("第 ${hud.lap}/${hud.laps} 圈", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Text(raceTime(hud.timer), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-            }
+            MotoHeaderStats(state, plan, onBack)
             if (!plan.replay) {
-                Row(Modifier.widthIn(max = 320.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Meter(hud.hp, Color(0xFFFF4B7A), Modifier.fillMaxWidth())
-                        Text("耐久 ${hud.hp.toInt()}", color = Color.White.copy(0.78f), fontSize = 9.sp)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Meter(hud.nitro, cyan, Modifier.fillMaxWidth())
-                        Text("氮气 ${hud.nitro.toInt()}", color = cyan.copy(0.9f), fontSize = 9.sp)
-                    }
-                }
+                MotoVitalBars(state)
             }
-            hud.deltaMs?.let { d ->
-                Text("${if (d > 0) "+" else "−"}${abs(d)} ms", color = if (d > 0) coral else Color(0xFF42FFAA), fontSize = 13.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (hud.corner.isNotEmpty()) Text(
-                    hud.corner,
-                    Modifier.background(if (hud.brake) Color(0xF0BC123D) else panel, CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = if (hud.brake) Color.White else cyan, fontSize = 14.sp, fontWeight = FontWeight.Black,
-                )
-            }
+            MotoDeltaPill(state)
+            MotoCornerBadge(state)
+            if (showFps) MotoPerfBadge(state)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 FloatingPill(if (audio) "音" else "静", cyan, large = true, onClick = onAudio)
                 FloatingPill("暂停", large = true, onClick = onPause)
             }
-            hud.road?.let { TrackMap(it, hud.dots!!, hud.ghostDist) }
+            TrackMapOverlay(state)
         }
     }
+}
+
+@Composable
+private fun MotoHeaderStats(state: HudState, plan: RacePlan, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FloatingPill("‹", large = true, onClick = onBack)
+        if (plan.replay) {
+            Text("幽灵回放", color = cyan, fontWeight = FontWeight.Black, fontSize = 16.sp, fontStyle = FontStyle.Italic)
+        } else if (plan.solo) {
+            Text("计时挑战", color = yellow, fontWeight = FontWeight.Black, fontSize = 15.sp, fontStyle = FontStyle.Italic)
+        } else {
+            Text("P${state.position}/8", color = yellow, fontWeight = FontWeight.Black, fontSize = 19.sp, fontStyle = FontStyle.Italic)
+            Text("第 ${state.lap}/${state.laps} 圈", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+        Text(raceTime(state.timer), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+    }
+}
+
+@Composable
+private fun MotoVitalBars(state: HudState) {
+    val hp = state.hp
+    val nitro = state.nitro
+    val lowHp = hp in 0.01f..25f
+    val hpColor = if (lowHp) Color(0xFFFF2442) else Color(0xFFFF4B7A)
+    Row(Modifier.widthIn(max = 320.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Meter(hp, hpColor, Modifier.fillMaxWidth())
+            Text(
+                if (lowHp) "耐久 ${hp.toInt()} !" else "耐久 ${hp.toInt()}",
+                color = if (lowHp) Color(0xFFFF6E84) else Color.White.copy(0.78f),
+                fontSize = 9.sp,
+                fontWeight = if (lowHp) FontWeight.Black else FontWeight.Normal,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Meter(nitro, cyan, Modifier.fillMaxWidth())
+            Text("氮气 ${nitro.toInt()}", color = cyan.copy(0.9f), fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun MotoDeltaPill(state: HudState) {
+    val d = state.deltaMs ?: return
+    val ahead = d <= 0
+    val tint = if (ahead) Color(0xFF42FFAA) else coral
+    Box(
+        Modifier.background(panel.copy(0.78f), RoundedCornerShape(8.dp))
+            .border(1.dp, tint.copy(0.55f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            "${if (d > 0) "+" else "−"}${abs(d)} ms",
+            color = tint,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Black,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+@Composable
+private fun MotoCornerBadge(state: HudState) {
+    if (state.corner.isEmpty()) return
+    Text(
+        state.corner,
+        Modifier.background(if (state.brake) Color(0xF0BC123D) else panel, CircleShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        color = if (state.brake) Color.White else cyan, fontSize = 14.sp, fontWeight = FontWeight.Black,
+    )
+}
+
+@Composable
+private fun MotoPerfBadge(state: HudState) {
+    val pct = (state.scale * 100f).roundToInt()
+    Text(
+        "${if (state.fps > 0) "${state.fps}" else "—"} FPS · ${String.format(Locale.ROOT, "%.2f", state.ms)} ms · ${pct}%",
+        Modifier.background(panel.copy(0.72f), CircleShape)
+            .border(1.dp, cyan.copy(0.28f), CircleShape)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        color = cyan,
+        fontSize = 10.sp,
+        fontFamily = FontFamily.Monospace,
+    )
+}
+
+@Composable
+private fun TrackMapOverlay(state: HudState) {
+    val road = state.road ?: return
+    val dots = state.dots ?: return
+    TrackMap(road, dots, state.ghostDist)
 }
 
 @Composable
