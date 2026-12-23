@@ -8,6 +8,7 @@ export class Race {
     axes(steer: number, throttle: number, brake: number): void;
     brake_now(): boolean;
     chain(): number;
+    clashes(): number;
     clean_turns(): number;
     configure(track_id: number, weapon_id: number): void;
     contest(level: number, laps: number, solo: boolean): void;
@@ -16,6 +17,8 @@ export class Race {
     draft_passes(): number;
     drift_boosts(): number;
     drift_charge(): number;
+    flow(): number;
+    flow_tier(): number;
     gate_count(): number;
     gate_distance(index: number): number;
     gate_offset(index: number): number;
@@ -25,6 +28,8 @@ export class Race {
     knockdowns(): number;
     lap_time(index: number): number;
     longest_chain(): number;
+    near_misses(): number;
+    nemesis(): number;
     constructor();
     reset(): void;
     setup(tune: number): void;
@@ -47,6 +52,7 @@ export interface InitOutput {
     readonly race_axes: (a: number, b: number, c: number, d: number) => void;
     readonly race_brake_now: (a: number) => number;
     readonly race_chain: (a: number) => number;
+    readonly race_clashes: (a: number) => number;
     readonly race_clean_turns: (a: number) => number;
     readonly race_configure: (a: number, b: number, c: number) => void;
     readonly race_contest: (a: number, b: number, c: number, d: number) => void;
@@ -55,6 +61,8 @@ export interface InitOutput {
     readonly race_draft_passes: (a: number) => number;
     readonly race_drift_boosts: (a: number) => number;
     readonly race_drift_charge: (a: number) => number;
+    readonly race_flow: (a: number) => number;
+    readonly race_flow_tier: (a: number) => number;
     readonly race_gate_count: (a: number) => number;
     readonly race_gate_distance: (a: number, b: number) => number;
     readonly race_gate_offset: (a: number, b: number) => number;
@@ -64,6 +72,8 @@ export interface InitOutput {
     readonly race_knockdowns: (a: number) => number;
     readonly race_lap_time: (a: number, b: number) => number;
     readonly race_longest_chain: (a: number) => number;
+    readonly race_near_misses: (a: number) => number;
+    readonly race_nemesis: (a: number) => number;
     readonly race_new: () => number;
     readonly race_reset: (a: number) => void;
     readonly race_setup: (a: number, b: number) => void;

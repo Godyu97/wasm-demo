@@ -29,6 +29,10 @@ pub struct Bike {
     drift_counter: f32,
     pub gear: u8,
     shift_cut: f32,
+    pub flow_tier: u8,
+    pub last_attacker: i8,
+    pub shove_timer: f32,
+    pub emp_timer: f32,
     pub yaw: f32,
     pub hp: f32,
     pub stamina: f32,
@@ -89,6 +93,7 @@ impl Bike {
             nitro: 100.,
             ai_wait: 1.4 + i as f32 * 0.14,
             weapon: i % 4,
+            last_attacker: -1,
             ..Default::default()
         };
         bike.sync_gear();
@@ -108,6 +113,7 @@ impl Bike {
             &mut self.exhausted,
             &mut self.ai_wait,
             &mut self.shift_cut,
+            &mut self.shove_timer,
         ] {
             *timer = (*timer - dt).max(0.);
         }
@@ -124,6 +130,7 @@ impl Bike {
             self.drift_dir = 0.;
             self.drift_counter = 0.;
             self.air_peak = 0.;
+            self.emp_timer = 0.;
             if self.crash == 0. {
                 let (s, weapon, finish) = (self.s, self.weapon, self.finish);
                 *self = Self {
@@ -136,6 +143,7 @@ impl Bike {
                     shield: 3.,
                     weapon,
                     finish,
+                    last_attacker: -1,
                     ..Default::default()
                 };
                 self.sync_gear();
@@ -243,23 +251,35 @@ impl Bike {
             (1., 8.)
         } else if self.drifting {
             let into = (self.steer * self.drift_dir).clamp(-1., 1.);
-            ((0.68 + 0.17 * into + 0.06 * brake).clamp(0.55, 0.85), 8.)
+            let drift_resp = if track.id == 6 { 10. } else { 8. };
+            (
+                (0.68 + 0.17 * into + 0.06 * brake).clamp(0.55, 0.85),
+                drift_resp,
+            )
         } else {
             let demand =
                 v * v * curve_eff.abs() / 48. + self.steer.abs() * 0.12 + brake * brake * 0.12;
             (((demand - 0.55) * 0.25).clamp(0., 0.24), 12.)
         };
         self.slip += (target_slip - self.slip) * dt * slip_rate;
-        let grip = 1. - 0.54 * self.slip;
+        // Track 1 (Neo-Kowloon): wet tunnels reduce lateral grip for silky tunnel drifts.
+        let in_wet_tunnel = track.id == 1 && self.s.rem_euclid(800.) > 565.;
+        let grip = (1. - 0.54 * self.slip) * if in_wet_tunnel { 0.88 } else { 1. };
 
-        // 6-speed torque curve matching audio.ts (13.7 m/s per gear, 0..83 m/s).
+        // 6-speed torque curve matching audio.ts (13.7 m/s per gear) + Flow tier bonus.
+        let flow_bonus = [0.0, 0.03, 0.06, 0.09][self.flow_tier.min(3) as usize];
         let g = self.gear.clamp(1, 6) as usize;
         let gear_lo = (g - 1) as f32 * GEAR_SPAN;
         let u = ((v - gear_lo) / GEAR_SPAN).clamp(0., 1.);
         let rpm_band = 0.92 + 0.14 * (1. - ((u - 0.68) / 0.68).powi(2)).max(0.);
         let shift_mult = if self.shift_cut > 0. { 0.35 } else { 1. };
-        let push =
-            gas * 13.3 * GEAR_TORQUE[g - 1] * rpm_band * shift_mult + if turbo { 25. } else { 0. };
+        let push = gas
+            * 13.3
+            * (1. + flow_bonus)
+            * GEAR_TORQUE[g - 1]
+            * rpm_band
+            * shift_mult
+            + if turbo { 25. } else { 0. };
 
         let curb_rumble = self.height == 0. && self.x.abs() > track.width - 1. && v > 8.;
         let slip_drag = if self.slide > 0. {
@@ -269,14 +289,24 @@ impl Bike {
         } else {
             self.slip * 6.
         };
+        // Track 3 (Mount Fuji): pronounced downhill acceleration on switchback descents.
+        let slope_g = if track.id == 2 {
+            6.
+        } else if track.id == 3 && p[5] < 0. {
+            11.2
+        } else {
+            9.81
+        };
         let drag = 1.3
             + 0.00298 * v * v * drag_scale
             + slip_drag
             + if curb_rumble { 1.5 } else { 0. }
-            + (if track.id == 2 { 6. } else { 9.81 }) * p[5].sin();
+            + slope_g * p[5].sin();
         let engine_brake = (1. - gas) * (1. - brake) * (v * 0.045).min(2.4);
-        let acc = push - drag - brake * self.brake_force() - engine_brake;
-        self.speed = (v + dt * acc).clamp(0., 83.);
+        // Track 6 (Brooklyn Bridge): responsive urban braking bite.
+        let brake_power = self.brake_force() * if track.id == 6 { 1.08 } else { 1. };
+        let acc = push - drag - brake * brake_power - engine_brake;
+        self.speed = (v + dt * acc).clamp(0., 83. * (1. + flow_bonus));
 
         // Upshift / downshift transitions with hysteresis to prevent chatter.
         let up_threshold = self.gear as f32 * GEAR_SPAN;
@@ -337,6 +367,12 @@ impl Bike {
         } else {
             0.
         };
+        // Track 0 (Pacific Coast): mild clifftop crosswind gust at high speed.
+        let crosswind = if track.id == 0 && v > 45. {
+            (self.s * 0.017 + time * 0.7).sin() * 0.55 * ((v - 45.) / 20.).clamp(0.25, 1.)
+        } else {
+            0.
+        };
         let damping = if !can_drive {
             1.65
         } else if unwinding || stick * self.vx < 0. {
@@ -344,7 +380,7 @@ impl Bike {
         } else {
             10. * grip
         };
-        self.vx += (line + outward + skid - self.vx) * damping * dt;
+        self.vx += (line + outward + skid + crosswind - self.vx) * damping * dt;
         self.vx = self.vx.clamp(-16., 16.);
         self.x += self.vx * dt;
         let target_yaw = if self.drifting {
@@ -361,10 +397,10 @@ impl Bike {
         if matches!(track.id, 2 | 3 | 6) {
             let next = track.at(self.s);
             let gravity = if track.id == 2 { 6. } else { 9.81 };
-            let (threshold, lookback, max_vy, min_speed) = if track.id == 2 {
-                (6., 12., 6., 0.)
-            } else {
-                (3.2, 48., 3.2, 52.)
+            let (threshold, lookback, max_vy, min_speed, launch_gain) = match track.id {
+                2 => (6., 12., 6., 0., 1.),
+                6 => (3.0, 48., 3.5, 48., 1.24),
+                _ => (3.2, 48., 3.2, 52., 1.18),
             };
             // Integrate along the road normal. Launch once at the crest, using
             // the approach grade over the preceding metres. World tracks (Mount
@@ -375,7 +411,6 @@ impl Bike {
                 && (p[5] - next[5]) * v > threshold * dt;
             if self.height > 0. || crest {
                 if self.height == 0. {
-                    let launch_gain = if track.id == 2 { 1. } else { 1.18 };
                     self.vy =
                         (v * track.at(self.s - lookback)[5].sin() * launch_gain).clamp(0., max_vy);
                     self.air_peak = 0.;
@@ -391,8 +426,9 @@ impl Bike {
                         && self.lean.abs() < 0.45
                         && (gas > 0.3 || input.boost)
                     {
+                        let land_turbo = if track.id == 2 { 0.75 } else { 0.55 };
                         self.nitro = (self.nitro + 14.).min(100.);
-                        self.turbo = self.turbo.max(0.55);
+                        self.turbo = self.turbo.max(land_turbo);
                         self.events |= LAND_BOOST;
                     }
                     self.air_peak = 0.;
@@ -403,15 +439,23 @@ impl Bike {
             let dir = self.x.signum();
             let intensity = (dir * self.vx).max(0.);
             self.x = dir * (track.width - 0.06);
-            if intensity > 1. && self.stun <= 0. && self.speed > 3. {
+            let shoved = self.shove_timer > 0. && self.last_attacker >= 0;
+            if intensity > 1. && (self.stun <= 0. || shoved) && self.speed > 3. {
                 self.events |= WALL;
-                self.damage(3. + 1.15 * intensity, -dir);
+                let bonus = if shoved { 28. } else { 0. };
+                self.damage(3. + 1.15 * intensity + bonus, -dir);
                 self.speed *= 0.92;
                 self.drifting = false;
                 self.drift_dir = 0.;
                 self.drift_counter = 0.;
+                if shoved {
+                    self.shove_timer = 0.;
+                }
             }
             self.vx = -dir * (2.5 + intensity * 0.52);
+        }
+        if self.shove_timer == 0. && self.crash == 0. {
+            self.last_attacker = -1;
         }
     }
 }

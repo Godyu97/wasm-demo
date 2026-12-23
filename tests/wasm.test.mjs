@@ -357,3 +357,51 @@ test("Six-speed upshifts and jump landing boosts emit events within the 432-floa
     race.free();
   }
 });
+
+test("Phase 4 exports (flow, flow_tier, near_misses, clashes, nemesis) work and reset cleanly", () => {
+  const race = new Race();
+  try {
+    race.configure(0, 0);
+    race.contest(0, 1, false);
+    assert.equal(race.state_size(), 432);
+    assert.equal(race.track_count(), 1536);
+    assert.equal(race.flow(), 0);
+    assert.equal(race.flow_tier(), 0);
+    assert.equal(race.near_misses(), 0);
+    assert.equal(race.clashes(), 0);
+    assert.equal(race.nemesis(), -1);
+
+    // Launch + racing through the pack builds Flow and registers near misses.
+    const count = race.track_count();
+    const track = new Float32Array(memory.buffer, race.track_ptr(), count * 7);
+    let peakFlow = 0;
+    let peakTier = 0;
+    for (let i = 0; i < 1800; i++) {
+      const cur = new Float32Array(
+        memory.buffer,
+        race.state_ptr() + race.current() * 432 * 4,
+        432,
+      );
+      if (cur[4] > 0) break;
+      const [speed, dist, x, vx] = cur.subarray(HEADER + 8, HEADER + 12);
+      const curve = track[(Math.floor(((dist + 6) * count) / cur[2]) % count) * 7 + 6];
+      const target = Math.max(-2.4, Math.min(2.4, curve * 175));
+      race.axes((target - x) * 0.5 - vx * 0.06 + curve * speed * speed * 0.013, 1, 0);
+      race.advance(1 / 60, cur[HEADER + 15] > 45 ? 16 : 0, i === 0 ? 512 : 0);
+      peakFlow = Math.max(peakFlow, race.flow());
+      peakTier = Math.max(peakTier, race.flow_tier());
+    }
+    assert.ok(peakFlow >= 0.28, `peakFlow=${peakFlow}`);
+    assert.ok(peakTier >= 1, `peakTier=${peakTier}`);
+    assert.ok(race.near_misses() >= 1, `near_misses=${race.near_misses()}`);
+
+    race.reset();
+    assert.equal(race.flow(), 0);
+    assert.equal(race.flow_tier(), 0);
+    assert.equal(race.near_misses(), 0);
+    assert.equal(race.clashes(), 0);
+    assert.equal(race.nemesis(), -1);
+  } finally {
+    race.free();
+  }
+});

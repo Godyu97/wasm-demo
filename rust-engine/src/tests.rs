@@ -40,11 +40,11 @@ fn strike_has_side_window_single_contact_and_stop() {
     a.bikes[0].attack_time = 0.2;
     assert!(!a.bikes[0].touches(2., 0.));
     a.contacts();
-    assert_eq!(a.bikes[1].hp, 63.);
+    assert_eq!(a.bikes[1].hp, 60.);
     assert!(a.bikes[1].vx < 0.);
     a.contacts();
-    assert_eq!(a.bikes[1].hp, 63.);
-    a.advance(0.039, GAS, 0);
+    assert_eq!(a.bikes[1].hp, 60.);
+    a.advance(0.059, GAS, 0);
     assert_eq!(a.ticks, 0);
     a.advance(0.012, GAS, 0);
     assert_eq!(a.ticks, 1);
@@ -122,6 +122,12 @@ fn pickups_apply_and_expire() {
     a.bikes[0].item = 3;
     a.bikes[0].cooldown = 0.;
     a.deploy(0);
+    // EMP has a 0.35s telegraph before detonating.
+    assert!(a.bikes[0].emp_timer > 0.3);
+    assert_eq!(a.bikes[1].stun, 0.);
+    for _ in 0..45 {
+        a.step_emp();
+    }
     assert!(a.bikes[1].stun > 0.);
     a.bikes[0].hp = 20.;
     a.bikes[0].item = 4;
@@ -198,6 +204,9 @@ fn tracks_and_flight() {
         r.bikes[0].item = 3;
         r.bikes[1].hp = 10.;
         r.deploy(0);
+        for _ in 0..45 {
+            r.step_emp();
+        }
         assert_eq!(r.knockdowns(), 1);
     }
 }
@@ -807,4 +816,331 @@ fn banking_suspension_and_curb_rumble_behave_deterministically() {
         curb.bikes[0].speed,
         center.bikes[0].speed
     );
+}
+
+#[test]
+fn flow_tiers_progress_decay_and_reset_on_wall_crash() {
+    let mut r = Race::new();
+    r.configure(5, 0);
+    r.contest(0, 1, true);
+    assert_eq!(r.flow(), 0.);
+    assert_eq!(r.flow_tier(), 0);
+
+    // Skill events build Flow across tiers 0 -> 1 -> 2 -> 3 (OVERDRIVE).
+    r.update_flow(LAUNCH);
+    assert!((r.flow() - 0.28).abs() < 1e-4);
+    assert_eq!(r.flow_tier(), 0);
+
+    r.update_flow(GATE);
+    assert!((r.flow() - 0.50).abs() < 1e-4);
+    assert_eq!(r.flow_tier(), 1);
+
+    r.update_flow(APEX);
+    assert!((r.flow() - 0.74).abs() < 1e-4);
+    assert_eq!(r.flow_tier(), 2);
+
+    r.update_flow(DRIFT_BOOST);
+    assert_eq!(r.flow(), 1.0);
+    assert_eq!(r.flow_tier(), 3);
+
+    // Overdrive tier 3 unlocks +9% top speed limiter above 83 m/s.
+    r.bikes[0].speed = 82.;
+    r.bikes[0].turbo = 2.;
+    r.bikes[0].flow_tier = 3;
+    for _ in 0..120 {
+        r.advance(DT.into(), GAS | NITRO, 0);
+    }
+    assert!(
+        r.bikes[0].speed > 86.,
+        "overdrive speed={}",
+        r.bikes[0].speed
+    );
+
+    // Hold window (~3.8s) keeps Flow intact, then decays at -0.14/s.
+    r.challenge.flow = 0.8;
+    r.challenge.add_flow(0.0); // resets flow_hold to 3.8
+    for _ in 0..420 {
+        r.update_flow(0); // 3.5s < 3.8s
+    }
+    assert!((r.flow() - 0.8).abs() < 1e-4);
+    for _ in 0..180 {
+        r.update_flow(0); // +1.5s -> 1.2s of decay (~0.168)
+    }
+    assert!(r.flow() < 0.70 && r.flow() > 0.55, "decayed flow={}", r.flow());
+
+    // WALL drops Flow by -0.30; CRASH resets Flow to 0.0.
+    let before_wall = r.flow();
+    r.update_flow(WALL);
+    assert!((r.flow() - (before_wall - 0.30).max(0.)).abs() < 0.01);
+    r.update_flow(CRASH);
+    assert_eq!(r.flow(), 0.);
+    assert_eq!(r.flow_tier(), 0);
+
+    // Reset clears Flow cleanly.
+    r.update_flow(KO_BOUNTY);
+    assert!(r.flow() > 0.4);
+    r.reset();
+    assert_eq!(r.flow(), 0.);
+    assert_eq!(r.flow_tier(), 0);
+}
+
+#[test]
+fn high_speed_near_miss_rewards_nitro_flow_and_respects_cooldown() {
+    let mut r = Race::new();
+    r.configure(5, 0);
+    r.contest(0, 1, false);
+    // Position player streaking past rival 1 with |dx|=1.6, |dz|=0.5, |dv|=20 m/s.
+    r.bikes[0].s = 100.;
+    r.bikes[0].x = 0.;
+    r.bikes[0].speed = 60.;
+    r.bikes[0].nitro = 50.;
+    r.bikes[1].s = 100.5;
+    r.bikes[1].x = 1.6;
+    r.bikes[1].speed = 40.;
+    for b in &mut r.bikes[2..] {
+        b.s = 400.;
+    }
+    r.advance(DT.into(), GAS, 0);
+    assert_eq!(r.near_misses(), 1);
+    assert_ne!(r.bikes[0].events & NEAR_MISS, 0);
+    assert!(r.bikes[0].nitro >= 58.);
+    assert!(r.flow() >= 0.20);
+
+    // Cooldown (2.5s) prevents immediate re-trigger on the same rival.
+    r.bikes[0].s = 120.;
+    r.bikes[1].s = 120.5;
+    r.bikes[0].x = 0.;
+    r.bikes[1].x = 1.6;
+    r.bikes[0].speed = 60.;
+    r.bikes[1].speed = 40.;
+    r.advance(DT.into(), GAS, 0);
+    assert_eq!(r.near_misses(), 1);
+}
+
+#[test]
+fn four_weapon_combat_clash_wall_slam_ko_bounty_and_nemesis() {
+    // 1. Fist (0) Parry / Clash against an incoming rival swing.
+    let mut r = Race::new();
+    r.bikes[0].weapon = 0;
+    r.bikes[0].stamina = 60.;
+    r.bikes[0].nitro = 40.;
+    r.bikes[0].s = 50.;
+    r.bikes[0].x = 0.;
+    r.bikes[0].attack(1.);
+    r.bikes[0].attack_time = 0.10; // in Fist active window (0.08..0.22)
+    r.bikes[1].weapon = 3;
+    r.bikes[1].s = 50.;
+    r.bikes[1].x = 1.5;
+    r.bikes[1].attack(-1.);
+    r.bikes[1].attack_time = 0.10; // winding up
+    r.contacts();
+    assert_eq!(r.clashes(), 1);
+    assert_ne!(r.bikes[0].events & CLASH, 0);
+    assert_eq!(r.bikes[1].attack_side, 0.);
+    assert!(r.bikes[1].stun >= 0.65);
+    assert!(r.bikes[1].vx >= 6.0);
+    assert!(r.bikes[0].stamina > 59.);
+    assert!(r.bikes[0].nitro >= 50.);
+    assert!(r.freeze >= 0.045);
+
+    // 2. Chain (2) Whip / Disrupt zeroes turbo, cuts nitro, and applies slide wobble.
+    r.reset();
+    r.bikes[0].weapon = 2;
+    r.bikes[0].s = 50.;
+    r.bikes[0].x = 0.;
+    r.bikes[0].attack(1.);
+    r.bikes[0].attack_time = 0.28;
+    r.bikes[1].s = 50.;
+    r.bikes[1].x = 2.5;
+    r.bikes[1].turbo = 1.5;
+    r.bikes[1].nitro = 80.;
+    r.contacts();
+    assert_eq!(r.bikes[1].turbo, 0.);
+    assert!((r.bikes[1].nitro - 52.).abs() < 0.1);
+    assert!(r.bikes[1].slide >= 0.9);
+    assert!(r.freeze >= 0.04);
+
+    // 3. Bat (3) Armor-Break shatters enemy shield and deals 40 dmg with 0.06s hitstop.
+    r.reset();
+    r.bikes[0].weapon = 3;
+    r.bikes[0].s = 50.;
+    r.bikes[0].x = 0.;
+    r.bikes[0].attack(1.);
+    r.bikes[0].attack_time = 0.22;
+    r.bikes[1].s = 50.;
+    r.bikes[1].x = 2.0;
+    r.bikes[1].shield = 2.5;
+    r.bikes[1].hp = 100.;
+    r.contacts();
+    assert_eq!(r.bikes[1].shield, 0.);
+    assert_eq!(r.bikes[1].hp, 60.);
+    assert!(r.freeze >= 0.06);
+
+    // 4. Nemesis tracking + Kick (1) Wall-Slam KO + doubled KO Bounty.
+    r.reset();
+    r.configure(5, 1); // straight wide highway, Kick equipped
+    r.contest(0, 1, false);
+    assert_eq!(r.nemesis(), -1);
+    // Rival 2 strikes player twice -> becomes Nemesis.
+    r.record_rival_hit_on_player(2);
+    assert_eq!(r.nemesis(), -1);
+    r.record_rival_hit_on_player(2);
+    assert_eq!(r.nemesis(), 2);
+
+    // Position player next to Nemesis near the right guardrail and Kick them into the wall.
+    r.bikes[0].s = 100.;
+    r.bikes[0].x = r.track.width - 2.6;
+    r.bikes[0].speed = 50.;
+    r.bikes[0].hp = 40.;
+    r.bikes[0].nitro = 20.;
+    r.bikes[0].turbo = 0.;
+    r.bikes[2].s = 100.;
+    r.bikes[2].x = r.track.width - 0.8;
+    r.bikes[2].speed = 50.;
+    r.bikes[2].hp = 52.; // Survives Kick (26 dmg -> 26 hp), dies to wall-slam (+28 bonus)!
+    r.bikes[0].weapon = 1;
+    r.bikes[0].attack(1.);
+    r.bikes[0].attack_time = 0.16;
+    r.contacts();
+    assert!(r.bikes[2].hp > 0. && r.bikes[2].hp < 30.);
+    assert!(r.bikes[2].vx > 10.);
+    assert_eq!(r.bikes[2].last_attacker, 0);
+    assert!(r.bikes[2].shove_timer > 0.8);
+
+    // Advance until rival 2 slams the guardrail and triggers Wall-Slam KO Bounty!
+    let mut saw_ko_bounty = false;
+    for _ in 0..30 {
+        r.advance(DT.into(), GAS, 0);
+        if r.bikes[0].events & KO_BOUNTY != 0 {
+            saw_ko_bounty = true;
+            break;
+        }
+    }
+    assert!(saw_ko_bounty, "Kick wall-slam failed to trigger KO_BOUNTY");
+    assert_eq!(r.knockdowns(), 1);
+    // Nemesis KO awards doubled bounty: +70 N2O (20 -> 90+) and +50 HP (40 -> 90+).
+    assert!(r.bikes[0].nitro >= 85., "nitro={}", r.bikes[0].nitro);
+    assert!(r.bikes[0].hp >= 85., "hp={}", r.bikes[0].hp);
+    assert!(r.bikes[0].turbo >= 0.95);
+    assert_eq!(r.nemesis(), -1);
+}
+
+#[test]
+fn seven_track_mechanical_signatures_behave_distinctly() {
+    // Track 2 (Orbital) LAND_BOOST gives 0.75s turbo vs 0.55s on Track 6 (Brooklyn).
+    let mut orb = Race::new();
+    orb.configure(2, 0);
+    orb.bikes[0].height = 0.01;
+    orb.bikes[0].air_peak = 0.8;
+    orb.bikes[0].speed = 50.;
+    let mut orb_landed = false;
+    for _ in 0..15 {
+        orb.advance(DT.into(), GAS, 0);
+        if orb.bikes[0].events & LAND_BOOST != 0 {
+            orb_landed = true;
+            break;
+        }
+    }
+    assert!(orb_landed);
+    assert!(orb.bikes[0].turbo >= 0.74);
+
+    let mut bkn = Race::new();
+    bkn.configure(6, 0);
+    bkn.bikes[0].height = 0.01;
+    bkn.bikes[0].air_peak = 0.8;
+    bkn.bikes[0].speed = 50.;
+    let mut bkn_landed = false;
+    for _ in 0..15 {
+        bkn.advance(DT.into(), GAS, 0);
+        if bkn.bikes[0].events & LAND_BOOST != 0 {
+            bkn_landed = true;
+            break;
+        }
+    }
+    assert!(bkn_landed);
+    assert!((bkn.bikes[0].turbo - 0.55).abs() < 0.02);
+
+    // Track 4 (Li River) scales consecutive Clean Apex rewards (+16 / +20 / +24 N2O).
+    let mut li = Race::new();
+    li.configure(4, 0);
+    li.contest(0, 1, true);
+    let expected = [16., 20., 24.];
+    for (idx, gain) in expected.into_iter().enumerate() {
+        let s = li.track.bends[idx].s;
+        let target = li.turn_speed() / 3.6;
+        li.bikes[0].s = s;
+        li.bikes[0].speed = target.abs();
+        li.bikes[0].x = target.signum() * 2.;
+        li.bikes[0].lean = -target.signum() * 0.45;
+        li.bikes[0].nitro = 0.;
+        li.bikes[0].events = 0;
+        li.skills();
+        let gate_bonus = if li.bikes[0].events & GATE != 0 { 14. } else { 0. };
+        assert_eq!(li.bikes[0].nitro - gate_bonus, gain);
+    }
+
+    // Track 5 (The Bund) drafts from up to 26m (24m works on Bund, ignored on Track 0).
+    let mut bund = Race::new();
+    bund.configure(5, 0);
+    bund.bikes[0].s = 100.;
+    bund.bikes[0].x = 0.;
+    bund.bikes[0].speed = 50.;
+    for b in &mut bund.bikes[1..] {
+        b.s = 500.;
+    }
+    bund.bikes[1].s = 124.;
+    bund.bikes[1].x = 0.;
+    for _ in 0..30 {
+        bund.skills();
+    }
+    assert!(bund.draft() > 0.5, "bund draft={}", bund.draft());
+
+    let mut coast = Race::new();
+    coast.configure(0, 0);
+    coast.bikes[0].s = 100.;
+    coast.bikes[0].x = 0.;
+    coast.bikes[0].speed = 50.;
+    for b in &mut coast.bikes[1..] {
+        b.s = 500.;
+    }
+    coast.bikes[1].s = 124.;
+    coast.bikes[1].x = 0.;
+    for _ in 0..30 {
+        coast.skills();
+    }
+    assert_eq!(coast.draft(), 0.);
+}
+
+#[test]
+fn street_ai_pack_stays_within_180m_of_p2_to_p5() {
+    let mut r = Race::new();
+    r.configure(0, 0);
+    r.contest(0, 2, false);
+    let mut max_p2 = 0.0_f32;
+    let mut max_p5 = 0.0_f32;
+    for i in 0..10000 {
+        if r.bikes[0].finish > 0. {
+            break;
+        }
+        let b0 = r.bikes[0];
+        let curve = r.track.at(b0.s + 6.)[6];
+        let target = (curve * 175.).clamp(-2.5, 2.5);
+        r.axes(
+            (target - b0.x) * 0.5 - b0.vx * 0.06 + curve * b0.speed * b0.speed * 0.013,
+            1.,
+            0.,
+        );
+        let boost = if b0.nitro > 80. { NITRO } else { 0 };
+        r.advance(1. / 60., boost, if i == 0 { START_BOOST } else { 0 });
+        if i > 360 {
+            let mut gaps: [f32; N - 1] = std::array::from_fn(|k| r.bikes[0].s - r.bikes[k + 1].s);
+            gaps.sort_by(|a, b| a.total_cmp(b));
+            max_p2 = max_p2.max(gaps[0]);
+            max_p5 = max_p5.max(gaps[3]);
+        }
+    }
+    assert!(r.bikes[0].finish > 0.);
+    assert_eq!(r.position, 1);
+    assert!(max_p2 < 180., "Street P2 gap too large: {max_p2}m");
+    assert!(max_p5 < 180., "Street P5 gap too large: {max_p5}m");
 }

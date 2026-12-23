@@ -46,6 +46,13 @@ export class Race {
     /**
      * @returns {number}
      */
+    clashes() {
+        const ret = wasm.race_clashes(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
     clean_turns() {
         const ret = wasm.race_clean_turns(this.__wbg_ptr);
         return ret >>> 0;
@@ -98,6 +105,20 @@ export class Race {
      */
     drift_charge() {
         const ret = wasm.race_drift_charge(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    flow() {
+        const ret = wasm.race_flow(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    flow_tier() {
+        const ret = wasm.race_flow_tier(this.__wbg_ptr);
         return ret;
     }
     /**
@@ -161,6 +182,20 @@ export class Race {
     longest_chain() {
         const ret = wasm.race_longest_chain(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    near_misses() {
+        const ret = wasm.race_near_misses(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    nemesis() {
+        const ret = wasm.race_nemesis(this.__wbg_ptr);
+        return ret;
     }
     constructor() {
         const ret = wasm.race_new();

@@ -100,10 +100,34 @@ pub struct Challenge {
     pub clean: u32,
     pub drift_charge: f32,
     pub drift_boosts: u32,
+    pub flow: f32,
+    flow_hold: f32,
+    pub near_misses: u32,
+    near_miss_cd: [f32; N],
+    apex_chain: u32,
     bend_index: usize,
     gate_index: usize,
     target: Option<usize>,
     window: f32,
+}
+
+impl Challenge {
+    pub fn flow_tier(&self) -> u8 {
+        if self.flow >= 0.95 {
+            3
+        } else if self.flow >= 0.66 {
+            2
+        } else if self.flow >= 0.33 {
+            1
+        } else {
+            0
+        }
+    }
+
+    pub fn add_flow(&mut self, amount: f32) {
+        self.flow = (self.flow + amount).clamp(0., 1.);
+        self.flow_hold = 3.8;
+    }
 }
 
 impl Race {
@@ -141,10 +165,23 @@ impl Race {
             && p.crash == 0.
             && p.height == 0.
         {
-            p.nitro = (p.nitro + 16.).min(100.);
+            self.challenge.apex_chain += 1;
+            // Track 4 (Li River): consecutive clean apex streak scales nitro bonus.
+            let nitro_gain = if self.track.id == 4 {
+                match self.challenge.apex_chain {
+                    1 => 16.,
+                    2 => 20.,
+                    _ => 24.,
+                }
+            } else {
+                16.
+            };
+            p.nitro = (p.nitro + nitro_gain).min(100.);
             p.turbo = p.turbo.max(0.38);
             self.challenge.clean += 1;
             p.events |= APEX;
+        } else {
+            self.challenge.apex_chain = 0;
         }
     }
 
@@ -200,6 +237,7 @@ impl Race {
         }
         if p.crash > 0. {
             c.chain = 0;
+            c.apex_chain = 0;
         }
         if self.solo {
             return;
@@ -207,6 +245,7 @@ impl Race {
 
         // Stay in a single rider's wake, then pull out and actually pass.
         // A brief loss of alignment decays the charge instead of resetting it.
+        // Track 5 (The Bund): extended highway slipstream range and faster charge.
         let p = self.bikes[0];
         if p.speed < 16. || p.crash > 0. || p.stun > 0. {
             c.target = None;
@@ -230,7 +269,8 @@ impl Race {
             }
             return;
         }
-        let mut distance = 21.;
+        let mut distance = if self.track.id == 5 { 26. } else { 21. };
+        let charge_time = if self.track.id == 5 { 0.42 } else { 0.55 };
         let mut nearest = None;
         for i in 1..N {
             let b = &self.bikes[i];
@@ -251,7 +291,7 @@ impl Race {
                 c.charge = 0.;
             }
             c.target = nearest;
-            c.charge = (c.charge + DT / 0.55).min(1.);
+            c.charge = (c.charge + DT / charge_time).min(1.);
             if c.charge >= 1. {
                 c.window = 2.4;
                 self.bikes[0].turbo = self.bikes[0].turbo.max(0.68);
@@ -260,5 +300,92 @@ impl Race {
         } else {
             c.charge = (c.charge - DT * 2.5).max(0.);
         }
+    }
+
+    pub(crate) fn near_miss_check(&mut self) {
+        if self.solo {
+            return;
+        }
+        for cd in &mut self.challenge.near_miss_cd {
+            *cd = (*cd - DT).max(0.);
+        }
+        let p = self.bikes[0];
+        if p.crash > 0.
+            || p.finish > 0.
+            || p.speed <= 42.
+            || p.events & (HIT | STRIKE | BUMP_LEFT | BUMP_RIGHT | CLASH) != 0
+        {
+            return;
+        }
+        for i in 1..N {
+            if self.challenge.near_miss_cd[i] > 0. || self.touching[0] & (1 << i) != 0 {
+                continue;
+            }
+            let r = self.bikes[i];
+            if r.crash > 0. || r.finish > 0. {
+                continue;
+            }
+            let dz = self.track.delta(p.s, r.s).abs();
+            let dx = (r.x - p.x).abs();
+            let dh = (r.height - p.height).abs();
+            let dv = (p.speed - r.speed).abs();
+            if dz < 1.8 && (1.08..=2.35).contains(&dx) && dh < 1.0 && dv > 6.5 {
+                self.challenge.near_miss_cd[i] = 2.5;
+                self.challenge.near_misses += 1;
+                self.bikes[0].nitro = (self.bikes[0].nitro + 8.).min(100.);
+                self.bikes[0].events |= NEAR_MISS;
+            }
+        }
+    }
+
+    pub(crate) fn update_flow(&mut self, tick_events: u32) {
+        let c = &mut self.challenge;
+        if tick_events & CRASH != 0 || self.bikes[0].crash > 0. {
+            c.flow = 0.;
+            c.flow_hold = 0.;
+        } else {
+            if tick_events & WALL != 0 {
+                c.flow = (c.flow - 0.30).max(0.);
+            }
+            let mut gain = 0.0_f32;
+            if tick_events & LAUNCH != 0 {
+                gain += 0.28;
+            }
+            if tick_events & GATE != 0 {
+                gain += 0.22;
+            }
+            if tick_events & APEX != 0 {
+                gain += 0.24;
+            }
+            if tick_events & DRIFT_BOOST != 0 {
+                gain += 0.26;
+            }
+            if tick_events & DRAFT != 0 {
+                gain += 0.15;
+            }
+            if tick_events & PASS != 0 {
+                gain += 0.28;
+            }
+            if tick_events & LAND_BOOST != 0 {
+                gain += 0.24;
+            }
+            if tick_events & NEAR_MISS != 0 {
+                gain += 0.20;
+            }
+            if tick_events & CLASH != 0 {
+                gain += 0.30;
+            }
+            if tick_events & KO_BOUNTY != 0 {
+                gain += 0.45;
+            }
+            if gain > 0. {
+                c.add_flow(gain);
+            } else if c.flow_hold > 0. {
+                c.flow_hold = (c.flow_hold - DT).max(0.);
+            } else {
+                c.flow = (c.flow - 0.14 * DT).max(0.);
+            }
+        }
+        self.bikes[0].flow_tier = c.flow_tier();
     }
 }
