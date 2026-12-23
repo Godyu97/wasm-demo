@@ -197,6 +197,11 @@ export function brakeDisc() {
 // white core and translucent sheath visible even when a bike leans hard.
 export function exhaustFlame() {
   return new T.ShaderMaterial({
+    uniforms: {
+      uOuter: { value: new T.Vector3(0.01, 1.06, 4.3) },
+      uTip: { value: new T.Vector3(0.19, 0.018, 2.9) },
+      uFlare: { value: new T.Vector3(0.05, 0.7, 2.4) },
+    },
     transparent: true,
     depthWrite: false,
     blending: T.AdditiveBlending,
@@ -221,6 +226,7 @@ export function exhaustFlame() {
         pulse=length(jet[2].xyz)*18.;
       }`,
     fragmentShader: `
+      uniform vec3 uOuter, uTip, uFlare;
       varying vec2 plume;
       varying float pulse;
       void main(){
@@ -232,9 +238,9 @@ export function exhaustFlame() {
         float diamonds=.75+.25*cos(t*34.-pulse*.24);
         float core=1.-smoothstep(.045,.29*diamonds+.07,d/(1.05-.76*t));
         float halo=exp(-d*d*6.);
-        vec3 c=mix(vec3(.01,1.06,4.3),vec3(.19,.018,2.9),smoothstep(.09,.72,t))*halo;
+        vec3 c=mix(uOuter,uTip,smoothstep(.09,.72,t))*halo;
         c+=vec3(2.2,3.6,4.)*core*(flare+.72*diamonds*(1.-t));
-        c+=vec3(.05,.7,2.4)*flare*exp(-3.*d*d);
+        c+=uFlare*flare*exp(-3.*d*d);
         float nozzle=1.-smoothstep(.24,.86,d/(.5+.62*smoothstep(0.,.2,t)));
         gl_FragColor=vec4(c,nozzle*(1.-smoothstep(.045,1.,t))*smoothstep(0.,.046,t));
       }`,

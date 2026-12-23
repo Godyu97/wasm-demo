@@ -3,6 +3,26 @@ import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { Field as F, HEADER, STRIDE, BOX_START, RIDERS, Simulation } from "../simulation";
 import { texture } from "./geometry";
 
+// Phase 4 Flow Tier visual palette: Tier 0-1 cyan, Tier 2 solar gold, Tier 3 OVERDRIVE magenta.
+export const FLOW_EXHAUST_COLORS = ["#0985ff", "#0985ff", "#ffae1a", "#ff24c8"] as const;
+export const FLOW_TAIL_COLORS = [0x19aaff, 0x19aaff, 0xffae1a, 0xff24c8] as const;
+export const FLOW_FLAME_PALETTE = [
+  { outer: [0.01, 1.06, 4.3], tip: [0.19, 0.018, 2.9], flare: [0.05, 0.7, 2.4] },
+  { outer: [0.01, 1.06, 4.3], tip: [0.19, 0.018, 2.9], flare: [0.05, 0.7, 2.4] },
+  { outer: [4.1, 2.35, 0.18], tip: [2.9, 0.65, 0.05], flare: [2.4, 1.45, 0.12] },
+  { outer: [4.3, 0.25, 3.3], tip: [2.4, 0.08, 3.6], flare: [2.6, 0.2, 2.0] },
+] as const;
+const FLOW_LENS_TINTS = [
+  [0.006, 0.19, 0.62],
+  [0.006, 0.19, 0.62],
+  [0.48, 0.28, 0.03],
+  [0.54, 0.06, 0.42],
+] as const;
+
+export function flowExhaustColor(tier: number) {
+  return FLOW_EXHAUST_COLORS[Math.min(3, Math.max(0, tier))];
+}
+
 export class Lens extends Effect {
   speed = new T.Uniform(0);
   nitro = new T.Uniform(0);
@@ -12,12 +32,19 @@ export class Lens extends Effect {
   focus = new T.Uniform(new T.Vector2(0.5, 0.56));
   rider = new T.Uniform(new T.Vector2(0.5, 0.42));
   impact = new T.Uniform(new T.Vector3(0, 0, 1));
+  flowTint = new T.Uniform(new T.Vector3(0.006, 0.19, 0.62));
+
+  setFlowTier(tier: number) {
+    const t = FLOW_LENS_TINTS[Math.min(3, Math.max(0, tier))];
+    this.flowTint.value.set(t[0], t[1], t[2]);
+  }
 
   reset() {
     this.speed.value = this.nitro.value = this.burst.value = this.travel.value = 0;
     this.focus.value.set(0.5, 0.56);
     this.rider.value.set(0.5, 0.42);
     this.impact.value.set(0, 0, 1);
+    this.setFlowTier(0);
   }
 
   constructor() {
@@ -26,7 +53,7 @@ export class Lens extends Effect {
       `
       uniform float speed, nitro, burst, blurScale;
       uniform vec2 focus, rider;
-      uniform vec3 impact;
+      uniform vec3 impact, flowTint;
       void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
         vec2 edge = uv - .5;
         vec2 ray = uv - focus;
@@ -55,7 +82,7 @@ export class Lens extends Effect {
         if(nitro > .002 || burst > .002) {
           float side = smoothstep(.22,.52,abs(edge.x));
           float wave = 1.-smoothstep(0.,.125,abs(length(ray)-(.74-.64*burst)));
-          c += vec3(.006,.19,.62) * ((.17*rim+.25*side)*nitro + burst*(rim+wave*clear)*.65);
+          c += flowTint * ((.17*rim+.25*side)*nitro + burst*(rim+wave*clear)*.65);
           c *= 1. + vec3(-.055,.036,.15)*nitro*flow;
         }
         if (impact.x > .008) {
@@ -77,6 +104,7 @@ export class Lens extends Effect {
     this.uniforms.set("focus", this.focus);
     this.uniforms.set("rider", this.rider);
     this.uniforms.set("impact", this.impact);
+    this.uniforms.set("flowTint", this.flowTint);
   }
 }
 

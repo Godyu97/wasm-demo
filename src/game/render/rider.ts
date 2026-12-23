@@ -2,6 +2,7 @@ import * as T from "three";
 import { Field as F, HEADER, STRIDE, Signal, Simulation, colors } from "../simulation";
 import { Parts, Vec } from "./geometry";
 import { Finishes, jacket, motorcycle } from "./motorcycle";
+import { FLOW_FLAME_PALETTE, FLOW_TAIL_COLORS } from "./effects";
 
 const black = 0x12121b,
   gray = 0x373741,
@@ -212,6 +213,13 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
       );
     }
     bike.flames.visible = boost > 0;
+    const flowTier = index === 0 ? Math.min(3, Math.max(0, sim.flowTier)) : 0;
+    if (index === 0) {
+      const pal = FLOW_FLAME_PALETTE[flowTier];
+      bike.flameMat.uniforms.uOuter.value.set(pal.outer[0], pal.outer[1], pal.outer[2]);
+      bike.flameMat.uniforms.uTip.value.set(pal.tip[0], pal.tip[1], pal.tip[2]);
+      bike.flameMat.uniforms.uFlare.value.set(pal.flare[0], pal.flare[1], pal.flare[2]);
+    }
     if (boost)
       for (const jet of bike.flames.children) {
         jet.scale.z =
@@ -228,7 +236,7 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
     }
     if (bike.tail) {
       if (boost) {
-        bike.tail.color.setHex(0x19aaff);
+        bike.tail.color.setHex(FLOW_TAIL_COLORS[flowTier]);
         bike.tail.intensity = 3.7 + 3 * launch;
         bike.tail.distance = 3.9;
       } else {

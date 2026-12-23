@@ -7,7 +7,7 @@ import { horizon } from "./horizon";
 import { coast } from "./coast";
 import { finishes } from "./motorcycle";
 import { racer } from "./rider";
-import { Lens, pickups, ribbons, skidMarks, slipstream } from "./effects";
+import { Lens, flowExhaustColor, pickups, ribbons, skidMarks, slipstream } from "./effects";
 import { racingLine, paceBike } from "./line";
 import { chaseCamera } from "./chase";
 import { contact, particles, type Contact } from "./impact";
@@ -96,6 +96,9 @@ export function buildScene(
     wind.visible = lens.speed.value > 0.25 || lens.nitro.value > 0.01;
     wind.count = 42 + 30 * session.tier;
     lens.blurScale.value = [0, 0.5, 1, 1][session.tier] ?? 1;
+    const heroFlowTier = sim.flowTier;
+    lens.setFlowTier(heroFlowTier);
+    const heroExhaustColor = flowExhaustColor(heroFlowTier);
     distant.count = 0;
     for (let i = 0; i < bikes.length; i++) {
       if (i && (sim.solo || podium || state[HEADER + STRIDE * i + F.Finish])) {
@@ -132,7 +135,7 @@ export function buildScene(
           0,
           0,
           i ? 0.1 : 0.19,
-          i ? colors[i] : "#0985ff",
+          i ? colors[i] : heroExhaustColor,
           nodes[i].visible && b.exhaust.visible && (!i || session.tier > 0),
           step,
         );

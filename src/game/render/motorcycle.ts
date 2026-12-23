@@ -254,12 +254,13 @@ export function motorcycle(index: number, mat: Finishes, paint = colors[index], 
     }
     wheel.add(accent.mesh(mat.led));
   }
+  const flameMat = high ? mat.flame.clone() : mat.flame;
   const flames = new T.Group();
   for (const d of [-1, 1]) {
     const jet = new T.Group();
     jet.position.set(d * 0.37, 0.64, 1.01);
     jet.rotation.set(0.068, d * 0.059, 0);
-    jet.add(new T.Mesh(new T.PlaneGeometry(), mat.flame));
+    jet.add(new T.Mesh(new T.PlaneGeometry(), flameMat));
     flames.add(jet);
   }
   chassis.add(flames);
@@ -304,7 +305,7 @@ export function motorcycle(index: number, mat: Finishes, paint = colors[index], 
     tail.position.set(0, 0.37, 1.56);
     chassis.add(tail);
   }
-  return { root, chassis, front, back, glow, flames, contact, tail, heat };
+  return { root, chassis, front, back, glow, flames, flameMat, contact, tail, heat };
 }
 
 // A mapped, tapered shell gives the jacket a continuous print over the spine.

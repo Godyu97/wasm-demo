@@ -86,10 +86,10 @@ test("Ghost playback interpolates both elapsed time and distance, even after a s
 
 test("Time trial medals use the chosen circuit and include exact thresholds", () => {
   assert.equal(medalIndex(0, 0), -1);
-  assert.equal(medalIndex(1, 48), 0);
-  assert.equal(medalIndex(1, 48.01), 1);
-  assert.equal(medalIndex(2, 71), 2);
-  assert.equal(medalIndex(0, 57), -1);
+  assert.equal(medalIndex(1, 42), 0);
+  assert.equal(medalIndex(1, 42.01), 1);
+  assert.equal(medalIndex(2, 64), 2);
+  assert.equal(medalIndex(0, 49), -1);
   for (const [id, route] of routes.entries()) {
     route.medals.forEach((seconds, rank) => assert.equal(medalIndex(id, seconds), rank));
     assert.equal(medalIndex(id, route.medals[2] + 0.01), -1);

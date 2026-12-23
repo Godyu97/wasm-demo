@@ -9,7 +9,7 @@ export const routes = [
     color: "#ff7650",
     terrain: ["Cliffside sweepers", "海崖长弯"],
     board: "VOLT R7",
-    medals: [39, 45, 56],
+    medals: [34, 40, 48],
   },
   {
     en: "Neo-Kowloon",
@@ -19,7 +19,7 @@ export const routes = [
     color: "#ff418a",
     terrain: ["Tunnel hairpins", "隧道急弯"],
     board: "NOVA",
-    medals: [48, 55, 67],
+    medals: [42, 49, 58],
   },
   {
     en: "Orbital Spire",
@@ -29,7 +29,7 @@ export const routes = [
     color: "#45dfff",
     terrain: ["Low-gravity jumps", "低重力飞跃"],
     board: "ORBITAL",
-    medals: [56, 62, 72],
+    medals: [51, 58, 65],
   },
   {
     en: "Mount Fuji",
@@ -39,7 +39,7 @@ export const routes = [
     color: "#ffa0bb",
     terrain: ["Uphill switchbacks", "樱林折返爬坡"],
     board: "FUJI",
-    medals: [51, 59, 73],
+    medals: [45, 52, 60],
   },
   {
     en: "Li River",
@@ -49,7 +49,7 @@ export const routes = [
     color: "#73ffca",
     terrain: ["Riverside S-bends", "峰林连环 S 弯"],
     board: "LI RIVER",
-    medals: [46, 54, 66],
+    medals: [39, 46, 54],
   },
   {
     en: "The Bund",
@@ -59,7 +59,7 @@ export const routes = [
     color: "#ff6bec",
     terrain: ["High-speed riverfront", "滨江高速直道"],
     board: "SHANGHAI",
-    medals: [60, 69, 83],
+    medals: [55, 63, 71],
   },
   {
     en: "Brooklyn Bridge",
@@ -69,7 +69,7 @@ export const routes = [
     color: "#ffc257",
     terrain: ["Bridge sprint & sharp exits", "飞越东河 · 桥头急弯"],
     board: "BROOKLYN",
-    medals: [54, 62, 76],
+    medals: [48, 56, 66],
   },
 ];
 

@@ -1,12 +1,5 @@
 import { Field as F, HEADER, RIDERS, STRIDE, Signal, Simulation } from "./simulation";
 
-// Phase 2 & 4 extended event bits (compatible with current and upgraded Rust engine).
-const SIG_SHIFT = 262144; // 1 << 18
-const SIG_LAND_BOOST = 524288; // 1 << 19
-const SIG_NEAR_MISS = 1048576; // 1 << 20
-const SIG_CLASH = 2097152; // 1 << 21
-const SIG_KO_BOUNTY = 4194304; // 1 << 22
-
 export function drivetrain(speed: number) {
   const gear = Math.min(6, 1 + Math.floor(speed / 13.7));
   const rpm = gear === 1 ? 0.105 + speed * 0.062 : 0.51 + ((speed - (gear - 1) * 13.7) / 13.7) * 0.458;
@@ -803,16 +796,26 @@ export class Synth {
     const totalLaps = Math.max(1, s[3]);
     const finalLap = totalLaps > 1 ? lap >= totalLaps : distance / Math.max(1, sim.road.length) > 0.68;
 
-    // Combat & action intensity envelope
-    if (flags & (Signal.Strike | Signal.Hit | Signal.Shock | SIG_CLASH | SIG_KO_BOUNTY | SIG_NEAR_MISS)) {
+    // Combat & action intensity envelope + Phase 4 Flow tier lift
+    const flowTier = sim.flowTier;
+    if (flags & (Signal.Strike | Signal.Hit | Signal.Shock | Signal.Clash | Signal.KoBounty | Signal.NearMiss)) {
       this.intensity = Math.max(this.intensity, t + 2.2);
     }
-    const intensity = Math.max(0, Math.min(1, (this.intensity - t) / 2.2));
+    const baseIntensity = Math.max(0, Math.min(1, (this.intensity - t) / 2.2));
+    const intensity = Math.min(1, baseIntensity + (flowTier >= 3 ? 0.45 : flowTier === 2 ? 0.25 : flowTier === 1 ? 0.1 : 0));
 
-    // Smooth adaptive soundtrack layer targets
-    const targetL2 = Math.max(0, Math.min(1, (kmh - 125) / 22));
-    const targetL3 = boost > 0 ? 1 : Math.max(0, Math.min(1, (kmh - 175) / 25));
-    const targetL4 = finalLap || boost > 0 || sim.chain >= 3 || intensity > 0.25 ? 1 : 0;
+    // Smooth adaptive soundtrack layer targets (Flow Tier 2 unlocks Layer 3 + rising lead; Tier 3 OVERDRIVE unlocks full Layer 4 lead)
+    const targetL2 = Math.max(0, Math.min(1, (kmh - 125) / 22), flowTier >= 1 ? 0.85 : 0);
+    const targetL3 =
+      boost > 0 || flowTier >= 2
+        ? 1
+        : Math.max(0, Math.min(1, (kmh - 175) / 25), flowTier === 1 ? 0.45 : 0);
+    const targetL4 =
+      finalLap || boost > 0 || flowTier >= 3 || sim.chain >= 3 || baseIntensity > 0.25
+        ? 1
+        : flowTier === 2
+          ? 0.65
+          : 0;
     this.layer2 += (targetL2 - this.layer2) * 0.12;
     this.layer3 += (targetL3 - this.layer3) * 0.12;
     this.layer4 += (targetL4 - this.layer4) * 0.1;
@@ -821,7 +824,8 @@ export class Synth {
     if (this.context.state === "running") {
       const theme = selectTheme(sim.road.length);
       if (this.next < t || t - this.next > 0.25) this.next = t;
-      const bpm = theme.bpm + Math.min(14, kmh * 0.045) + boost * 7 + (finalLap ? 5 : 0);
+      const flowBpm = flowTier >= 3 ? 4 : flowTier === 2 ? 2 : 0;
+      const bpm = theme.bpm + Math.min(14, kmh * 0.045) + boost * 7 + flowBpm + (finalLap ? 5 : 0);
       const stepDur = 15 / bpm;
       while (this.next < t + 0.1) {
         const n = this.beat++;
@@ -832,7 +836,7 @@ export class Synth {
 
     // 1. Multi-cylinder superbike engine synth, shift pop & decel crackle
     const upshift =
-      ((flags & SIG_SHIFT) !== 0 || (gear > this.lastGear && v > 10 && !crashed)) &&
+      ((flags & Signal.Shift) !== 0 || (gear > this.lastGear && v > 10 && !crashed)) &&
       t - this.lastShiftAt > 0.14;
     if (upshift) {
       this.lastShiftAt = t;
@@ -964,10 +968,10 @@ export class Synth {
     if (flags & Signal.Oil) this.burst(2900, 490, 0.62, 0.51, true);
 
     // Phase 2 & 4 new event SFX
-    if (flags & SIG_LAND_BOOST) this.playLandBoost();
-    if (flags & SIG_NEAR_MISS) this.playNearMiss(closestDx, whooshedThisFrame);
-    if (flags & SIG_CLASH) this.playClash();
-    if (flags & SIG_KO_BOUNTY) this.playKoBounty();
+    if (flags & Signal.LandBoost) this.playLandBoost();
+    if (flags & Signal.NearMiss) this.playNearMiss(closestDx, whooshedThisFrame);
+    if (flags & Signal.Clash) this.playClash();
+    if (flags & Signal.KoBounty) this.playKoBounty();
 
     this.lastGear = gear;
     this.lastV = v;

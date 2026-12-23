@@ -316,6 +316,10 @@ export function Instruments({
       if (flags & Signal.Gate) reward(t("Boost gate", "加速门") + "  ×" + sim.chain, 4);
       if (flags & Signal.Apex) reward(t("Clean apex  +12 N₂O", "精准压弯  +12 N₂O"), 5);
       if (flags & Signal.DriftBoost) reward(t("DRIFT BOOST", "漂移涡轮"), 5, 1.35, "drift");
+      if (flags & Signal.LandBoost) reward(t("Landing boost  +14 N₂O", "完美落地  +14 N₂O"), 5, 1.35, "drift");
+      if (flags & Signal.NearMiss) reward(t("Near miss  +8 N₂O", "极速擦肩  +8 N₂O"), 4, 1.2, "nearmiss");
+      if (flags & Signal.Clash) reward(t("PARRY CLASH!", "拼刀招架！"), 6, 1.35, "clash");
+      if (flags & Signal.KoBounty) reward(t("KO BOUNTY  +35 N₂O", "击倒赏金  +35 N₂O"), 6, 1.6, "bounty");
       const turn = sim.turnSpeed,
         gapToTurn = sim.turnDistance;
       elements.turn.hidden =
@@ -354,6 +358,23 @@ export function Instruments({
         const tier = driftCharge >= 0.92 ? 3 : driftCharge >= 0.65 ? 2 : driftCharge >= 0.35 ? 1 : 0;
         elements.drift.dataset.tier = String(tier);
         fill(elements.driftFill, driftCharge * 100);
+      }
+      const flow = Math.max(0, Math.min(1, sim.flow));
+      elements.flow.hidden = grid || !!s[HEADER + F.Crash] || flow <= 0.02;
+      if (!elements.flow.hidden) {
+        const flowTier = sim.flowTier;
+        elements.flow.dataset.tier = String(flowTier);
+        fill(elements.flowFill, flow * 100);
+        updateText(
+          elements.flowLabel,
+          flowTier >= 3
+            ? t("OVERDRIVE", "超载")
+            : flowTier === 2
+              ? t("FLOW II", "心流 II")
+              : flowTier === 1
+                ? t("FLOW I", "心流 I")
+                : t("FLOW", "心流"),
+        );
       }
       if (sim.solo && session.ghost.length) {
         const trace = session.ghost;
@@ -406,6 +427,11 @@ export function Instruments({
         tagY[placed++] = y;
         tag.style.transform = `translate3d(${x}px,${y}px,0)`;
         tag.style.opacity = String(Math.min(1, (13 - ahead) * 0.75));
+        const winding = s[n + F.Side] !== 0 && s[n + F.Phase] < 0;
+        const isNemesis = i === sim.nemesis;
+        tag.classList.toggle("winding", winding);
+        tag.classList.toggle("nemesis", isNemesis);
+        elements["nem" + i].hidden = !isNemesis;
         fill(elements["hp" + i], s[n + F.Health]);
         const dx = s[n + F.Offset] - s[HEADER + F.Offset];
         const canHit =
@@ -494,6 +520,12 @@ export function Instruments({
         <b data-id="advice" />
       </div>
       <div className="skillToast" data-id="reward" hidden />
+      <div className="flow" data-id="flow" data-tier="0" hidden>
+        <b data-id="flowLabel">{t("FLOW", "心流")}</b>
+        <span>
+          <i data-id="flowFill" />
+        </span>
+      </div>
       <div className="drift" data-id="drift" data-tier="0" hidden>
         {t("Drift", "漂移")}
         <span>
@@ -549,6 +581,9 @@ export function Instruments({
                 {7 - j}
               </b>
               <em>{name}</em>
+              <span hidden className="nemTag" data-id={"nem" + (j + 1)}>
+                {t("RIVAL", "宿敌")}
+              </span>
               <kbd hidden data-id={"strike" + (j + 1)} />
               <i data-id={"hp" + (j + 1)} />
             </div>

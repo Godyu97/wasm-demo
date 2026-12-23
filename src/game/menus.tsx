@@ -333,16 +333,16 @@ function Garage({ s }: { s: Session }) {
       <p>
         {s.profile.zh
           ? [
-              "出拳快，适合贴身缠斗",
-              "消耗较低，击退力强",
-              "攻击范围最远，出手较慢",
-              "单次伤害最高，能击退对手",
+              "贴身快速直拳，可招架对手挥击触发拼刀反制",
+              "强力侧向推踢，可将对手猛撞护栏触发击倒",
+              "最远攻击距离，抽断对手涡轮并造成甩尾失控",
+              "重型破甲一击，粉碎护盾并附带巨额击退",
             ][c.weapon]
           : [
-              "Fast recovery at close range",
-              "Strong push with low stamina cost",
-              "Longest reach, slow wind-up",
-              "Heavy damage and knockback",
+              "Fast close-range jab — counters enemy swings with a Parry Clash",
+              "Heavy lateral shove to slam rivals into guardrails",
+              "Longest reach whip that strips turbo and forces a skid wobble",
+              "Heavy armor-breaker that shatters shields with massive knockback",
             ][c.weapon]}
       </p>
       <p className="specRow">
@@ -728,6 +728,20 @@ function RaceSummary({ s }: { s: Session }) {
               <Zap />
               {t("Drift boosts", "漂移涡轮")}
               <span>×{stats.driftBoosts}</span>
+            </p>
+          )}
+          {stats.nearMisses > 0 && (
+            <p className="specRow">
+              <ChevronsRight />
+              {t("Near misses", "极速擦肩")}
+              <span>×{stats.nearMisses}</span>
+            </p>
+          )}
+          {stats.clashes > 0 && (
+            <p className="specRow">
+              <Flag />
+              {t("Parry clashes", "拼刀招架")}
+              <span>×{stats.clashes}</span>
             </p>
           )}
           {s.newPaint && <p className="pb">{t("Unlocked · Solar gold", "解锁涂装 · 日曜金")}</p>}

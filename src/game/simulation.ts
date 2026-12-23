@@ -207,12 +207,25 @@ export class Simulation {
     return this.race.gates();
   }
   get driftCharge() {
-    const race = this.race as Race & { drift_charge?: () => number };
-    return race.drift_charge?.() ?? 0;
+    return this.race.drift_charge();
   }
   get driftBoosts() {
-    const race = this.race as Race & { drift_boosts?: () => number };
-    return race.drift_boosts?.() ?? 0;
+    return this.race.drift_boosts();
+  }
+  get flow() {
+    return this.race.flow();
+  }
+  get flowTier() {
+    return this.race.flow_tier();
+  }
+  get nearMisses() {
+    return this.race.near_misses();
+  }
+  get clashes() {
+    return this.race.clashes();
+  }
+  get nemesis() {
+    return this.race.nemesis();
   }
   distanceTo(id: number) {
     return this.now[HEADER + id * STRIDE + Field.Distance] - this.now[HEADER + Field.Distance];
@@ -261,6 +274,8 @@ export class Simulation {
       peak: this.race.top_speed() * 3.6,
       kos: this.race.knockdowns(),
       driftBoosts: this.driftBoosts,
+      nearMisses: this.nearMisses,
+      clashes: this.clashes,
     };
   }
   dispose() {
