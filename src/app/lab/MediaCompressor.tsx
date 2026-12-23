@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import Image from "next/image";
+import ExperimentArt from "@/components/ExperimentArt";
 import {
   SlidersHorizontal,
   Minimize2,
@@ -229,7 +230,11 @@ export default function MediaCompressor({ active }: { active: boolean }) {
               className={"drop " + (drag ? "drag" : "")}
               onClick={() => input.current?.click()}
             >
-              <span className="art" />
+              <ExperimentArt
+                kind={mode === "image" ? "photo" : "video"}
+                className="art"
+                sizes="112px"
+              />
               <strong>拖拽图片或视频到这里</strong>
               <span className={styles.formats}>
                 <span>

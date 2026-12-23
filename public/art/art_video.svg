@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <!-- 场记板阴影 -->
+  <polygon points="20,38 79,38 79,74 20,74" fill="#212136" stroke="#212136" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- 场记板主体 -->
+  <polygon points="17,35 77,35 77,71 17,71" fill="#FFFDF1" stroke="#212136" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- 播放三角 -->
+  <polygon points="40,42 60,53 40,64" fill="#FF6534" stroke="#212136" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- 顶盖横杆 -->
+  <polygon points="17,35 14,25 73,14 76,24" fill="#212136" stroke="#212136" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- 顶盖斜纹 -->
+  <g stroke="#FFFDF1" stroke-width="5" stroke-linecap="butt">
+    <line x1="20" y1="29" x2="26" y2="20" />
+    <line x1="34" y1="26.41" x2="40" y2="17.41" />
+    <line x1="48" y1="23.82" x2="54" y2="14.82" />
+    <line x1="62" y1="21.23" x2="68" y2="12.23" />
+  </g>
+</svg>

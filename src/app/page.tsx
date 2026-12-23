@@ -1,22 +1,34 @@
 import { ArrowUpRight, Cpu } from "lucide-react";
 import Link from "next/link";
+import ExperimentArt, {
+  type ExperimentArtKind,
+} from "@/components/ExperimentArt";
 import styles from "./menu.module.css";
 
-const modules = [
+const modules: {
+  id: string;
+  art: ExperimentArtKind;
+  name: string;
+  title: string;
+  description: string;
+}[] = [
   {
     id: "moto",
+    art: "moto",
     name: "MotoRush",
     title: "摩托竞速",
     description: "从富士山到上海外滩，在七条赛道压弯超车。",
   },
   {
     id: "arena",
+    art: "arena",
     name: "Arena",
     title: "魔法战场",
     description: "组合魔法技能，抵御一波波来袭的敌人。",
   },
   {
     id: "lab",
+    art: "physics",
     name: "Wasm Lab",
     title: "实验室",
     description: "压缩图片与视频，体验 3D 物理模拟。",
@@ -43,17 +55,14 @@ export default function Home() {
         </div>
         <h1>选择模块</h1>
         <nav className={styles.cards} aria-label="模块菜单">
-          {modules.map(({ id, name, title, description }, index) => (
+          {modules.map(({ id, art, name, title, description }, index) => (
             <Link
               key={id}
               href={`/${id}`}
               prefetch={false}
               className={styles[id]}
             >
-              <div
-                className={styles.art}
-                style={{ backgroundImage: `url(/menu/${id}.svg)` }}
-              />
+              <ExperimentArt kind={art} className={styles.art} />
               <div className={styles.details}>
                 <span>
                   0{index + 1} / {name}

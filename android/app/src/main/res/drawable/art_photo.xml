@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto-generated from SVG, do not edit directly -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <!-- 照片阴影 -->
+    <path
+        android:pathData="M 20,35 L 73,21 L 85,69 L 33,82 Z"
+        android:fillColor="#212136"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 照片相框 -->
+    <path
+        android:pathData="M 17,29 L 75,21 L 82,68 L 24,76 Z"
+        android:fillColor="#FFFDF1"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 山峦剪影 -->
+    <path
+        android:pathData="M 27,61 L 39,41 L 55,57 L 63,49 L 75,63 L 28,69 Z"
+        android:fillColor="#2DB592"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 太阳 -->
+    <path
+        android:pathData="M 50.6,36 a 8.4,8.4 0 1,0 16.8,0 a 8.4,8.4 0 1,0 -16.8,0 Z"
+        android:fillColor="#212136" />
+    <path
+        android:pathData="M 52,36 a 7,7 0 1,0 14,0 a 7,7 0 1,0 -14,0 Z"
+        android:fillColor="#FFFF00" />
+</vector>

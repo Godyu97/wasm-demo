@@ -12,6 +12,8 @@
     "test:engine": "cargo test --manifest-path rust-engine/Cargo.toml",
     "test:wasm": "node --test tests/wasm.test.mjs",
     "test:lab": "node --test tests/lab.test.mjs tests/video.test.mjs",
+    "sync:art": "node scripts/sync-art.mjs",
+    "sync:art:check": "node scripts/sync-art.mjs --check",
     "build:android:rust": "android/gradlew -p android generateDebugBindings",
     "build:android": "android/gradlew -p android assembleDebug",
     "dev:android": "android/gradlew -p android installDebug && adb shell am start -n dev.wasmdemo.lab/.MainActivity",

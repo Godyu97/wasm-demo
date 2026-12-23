@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto-generated from SVG, do not edit directly -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <!-- 场记板阴影 -->
+    <path
+        android:pathData="M 20,38 L 79,38 L 79,74 L 20,74 Z"
+        android:fillColor="#212136"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 场记板主体 -->
+    <path
+        android:pathData="M 17,35 L 77,35 L 77,71 L 17,71 Z"
+        android:fillColor="#FFFDF1"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 播放三角 -->
+    <path
+        android:pathData="M 40,42 L 60,53 L 40,64 Z"
+        android:fillColor="#FF6534"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 顶盖横杆 -->
+    <path
+        android:pathData="M 17,35 L 14,25 L 73,14 L 76,24 Z"
+        android:fillColor="#212136"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 顶盖斜纹 -->
+    <path
+        android:pathData="M 20,29 L 26,20"
+        android:strokeColor="#FFFDF1"
+        android:strokeWidth="5"
+        android:strokeLineCap="butt" />
+    <path
+        android:pathData="M 34,26.41 L 40,17.41"
+        android:strokeColor="#FFFDF1"
+        android:strokeWidth="5"
+        android:strokeLineCap="butt" />
+    <path
+        android:pathData="M 48,23.82 L 54,14.82"
+        android:strokeColor="#FFFDF1"
+        android:strokeWidth="5"
+        android:strokeLineCap="butt" />
+    <path
+        android:pathData="M 62,21.23 L 68,12.23"
+        android:strokeColor="#FFFDF1"
+        android:strokeWidth="5"
+        android:strokeLineCap="butt" />
+</vector>

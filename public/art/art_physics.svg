@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <!-- 立方体顶面 -->
+  <polygon points="16,43 40,32 63,43 39,55" fill="#FFFDF1" stroke="#212136" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- 立方体左侧面 -->
+  <polygon points="16,43 39,55 39,81 16,68" fill="#FF6534" stroke="#212136" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- 立方体右侧面 -->
+  <polygon points="39,55 63,43 63,68 39,81" fill="#CD403A" stroke="#212136" stroke-width="2.6" stroke-linejoin="round" />
+  <!-- 紫色主球 -->
+  <g>
+    <circle cx="64" cy="33" r="17.4" fill="#212136" />
+    <circle cx="64" cy="33" r="16" fill="#7653DB" />
+    <!-- 主球高光 -->
+    <circle cx="59" cy="27" r="4" fill="#FFFDF1" />
+  </g>
+  <!-- 右下小球 -->
+  <g>
+    <circle cx="73" cy="72" r="9.4" fill="#212136" />
+    <circle cx="73" cy="72" r="8" fill="#FFFDF1" />
+  </g>
+</svg>

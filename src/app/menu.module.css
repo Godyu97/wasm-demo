@@ -82,9 +82,10 @@
   box-shadow: 8px 8px;
 }
 .art {
+  position: relative;
   aspect-ratio: 8 / 5;
-  background: var(--accent) center / cover;
   border-bottom: 2px solid;
+  overflow: hidden;
 }
 .details {
   position: relative;

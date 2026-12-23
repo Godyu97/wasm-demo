@@ -1,0 +1,16 @@
+.root {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--art-tint, #f7f6ee);
+  background-image:
+    linear-gradient(to right, rgba(33, 33, 54, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(33, 33, 54, 0.12) 1px, transparent 1px);
+  background-size: 18px 18px;
+  background-position: -1px -1px;
+}
+
+.img {
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}

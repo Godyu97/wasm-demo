@@ -181,10 +181,14 @@ h2 svg,
   background-color: #dcf7ea;
 }
 .art {
-  background: url(/landscape.svg) center/contain no-repeat;
-  width: 235px;
-  height: 156px;
-  margin-bottom: 5px;
+  position: relative;
+  width: 112px;
+  height: 112px;
+  flex-shrink: 0;
+  margin-bottom: 8px;
+  border: 2px solid #212136;
+  border-radius: 16px;
+  overflow: hidden;
 }
 .drop strong {
   font-size: 21px;
@@ -458,8 +462,8 @@ figcaption,
     gap: 6px;
   }
   .art {
-    height: 118px;
-    width: 188px;
+    width: 96px;
+    height: 96px;
   }
   .drop strong {
     font-size: 18px;

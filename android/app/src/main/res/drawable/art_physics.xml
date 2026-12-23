@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto-generated from SVG, do not edit directly -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="100dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <!-- 立方体顶面 -->
+    <path
+        android:pathData="M 16,43 L 40,32 L 63,43 L 39,55 Z"
+        android:fillColor="#FFFDF1"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 立方体左侧面 -->
+    <path
+        android:pathData="M 16,43 L 39,55 L 39,81 L 16,68 Z"
+        android:fillColor="#FF6534"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 立方体右侧面 -->
+    <path
+        android:pathData="M 39,55 L 63,43 L 63,68 L 39,81 Z"
+        android:fillColor="#CD403A"
+        android:strokeColor="#212136"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round" />
+    <!-- 紫色主球 -->
+    <path
+        android:pathData="M 46.6,33 a 17.4,17.4 0 1,0 34.8,0 a 17.4,17.4 0 1,0 -34.8,0 Z"
+        android:fillColor="#212136" />
+    <path
+        android:pathData="M 48,33 a 16,16 0 1,0 32,0 a 16,16 0 1,0 -32,0 Z"
+        android:fillColor="#7653DB" />
+    <!-- 主球高光 -->
+    <path
+        android:pathData="M 55,27 a 4,4 0 1,0 8,0 a 4,4 0 1,0 -8,0 Z"
+        android:fillColor="#FFFDF1" />
+    <!-- 右下小球 -->
+    <path
+        android:pathData="M 63.6,72 a 9.4,9.4 0 1,0 18.8,0 a 9.4,9.4 0 1,0 -18.8,0 Z"
+        android:fillColor="#212136" />
+    <path
+        android:pathData="M 65,72 a 8,8 0 1,0 16,0 a 8,8 0 1,0 -16,0 Z"
+        android:fillColor="#FFFDF1" />
+</vector>
