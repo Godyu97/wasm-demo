@@ -98,6 +98,8 @@ pub struct Challenge {
     pub charge: f32,
     pub passes: u32,
     pub clean: u32,
+    pub drift_charge: f32,
+    pub drift_boosts: u32,
     bend_index: usize,
     gate_index: usize,
     target: Option<usize>,
@@ -145,8 +147,37 @@ impl Race {
         }
     }
 
+    fn drift_boost(&mut self) {
+        let c = &mut self.challenge;
+        let p = &mut self.bikes[0];
+        if p.crash > 0. {
+            c.drift_charge = 0.;
+            return;
+        }
+        if p.slip > 0.34 && p.speed > 26. && p.stun == 0. && p.height == 0. {
+            let rate = 0.45 + (p.slip - 0.34).clamp(0., 0.48);
+            c.drift_charge = (c.drift_charge + DT * rate).min(1.);
+        } else if p.slip < 0.22 && c.drift_charge >= 0.35 && p.stun == 0. && p.height == 0. {
+            let (nitro_bonus, turbo_dur) = if c.drift_charge >= 0.92 {
+                (26., 1.10)
+            } else if c.drift_charge >= 0.65 {
+                (18., 0.75)
+            } else {
+                (10., 0.45)
+            };
+            p.nitro = (p.nitro + nitro_bonus).min(100.);
+            p.turbo = p.turbo.max(turbo_dur);
+            c.drift_boosts += 1;
+            c.drift_charge = 0.;
+            p.events |= DRIFT_BOOST;
+        } else {
+            c.drift_charge = (c.drift_charge - DT * 0.32).max(0.);
+        }
+    }
+
     pub(crate) fn skills(&mut self) {
         self.apex();
+        self.drift_boost();
         let gates = &GATES[self.track.id as usize];
         let c = &mut self.challenge;
         let p = &mut self.bikes[0];

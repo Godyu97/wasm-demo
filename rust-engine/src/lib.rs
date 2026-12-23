@@ -161,6 +161,12 @@ impl Race {
     pub fn clean_turns(&self) -> u32 {
         self.challenge.clean
     }
+    pub fn drift_charge(&self) -> f32 {
+        self.challenge.drift_charge
+    }
+    pub fn drift_boosts(&self) -> u32 {
+        self.challenge.drift_boosts
+    }
     pub fn turn_count(&self) -> usize {
         self.track.bends.len()
     }
@@ -325,7 +331,7 @@ impl Race {
             let input = if let Some(a) = ai {
                 if a.attack != 0. {
                     b.attack(a.attack);
-                    b.ai_wait = 1.4 + (i % 3) as f32 * 0.5;
+                    b.ai_wait = (2.1 - ai::personality(i).aggression * 0.95).clamp(0.95, 2.2);
                 }
                 a.drive
             } else {

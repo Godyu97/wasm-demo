@@ -1,5 +1,86 @@
 use crate::{Bike, N, items::Slick, physics::Input, track::Track};
 
+#[derive(Clone, Copy, Debug)]
+pub struct Personality {
+    pub aggression: f32,
+    pub corner_skill: f32,
+    pub boost_eagerness: f32,
+    pub line_tightness: f32,
+    pub draft_bias: f32,
+}
+
+// Index 0 is an unused placeholder for the player; 1..=7 map to:
+// Viper, Blaze, Nova, Ghost, Havoc, Jinx, Rook.
+const PERSONALITIES: [Personality; N] = [
+    Personality {
+        aggression: 0.50,
+        corner_skill: 0.50,
+        boost_eagerness: 0.50,
+        line_tightness: 0.50,
+        draft_bias: 0.50,
+    },
+    // Viper: sharp opportunistic striker, tight lines
+    Personality {
+        aggression: 0.78,
+        corner_skill: 0.72,
+        boost_eagerness: 0.56,
+        line_tightness: 0.84,
+        draft_bias: 0.62,
+    },
+    // Blaze: all-out nitro sprinter, fiery but looser lines
+    Personality {
+        aggression: 0.62,
+        corner_skill: 0.58,
+        boost_eagerness: 0.94,
+        line_tightness: 0.50,
+        draft_bias: 0.45,
+    },
+    // Nova: clinical apex master, smooth and disciplined
+    Personality {
+        aggression: 0.34,
+        corner_skill: 0.95,
+        boost_eagerness: 0.68,
+        line_tightness: 0.92,
+        draft_bias: 0.54,
+    },
+    // Ghost: slipstream hunter, stalks wakes then passes
+    Personality {
+        aggression: 0.44,
+        corner_skill: 0.82,
+        boost_eagerness: 0.76,
+        line_tightness: 0.74,
+        draft_bias: 0.96,
+    },
+    // Havoc: heavy brawler, aggressively intercepts and swings
+    Personality {
+        aggression: 0.96,
+        corner_skill: 0.48,
+        boost_eagerness: 0.60,
+        line_tightness: 0.38,
+        draft_bias: 0.32,
+    },
+    // Jinx: erratic trickster, weaves wide, opportunistic boosts & jabs
+    Personality {
+        aggression: 0.70,
+        corner_skill: 0.64,
+        boost_eagerness: 0.82,
+        line_tightness: 0.28,
+        draft_bias: 0.72,
+    },
+    // Rook: steady defensive blocker, solid corners, patient
+    Personality {
+        aggression: 0.26,
+        corner_skill: 0.76,
+        boost_eagerness: 0.42,
+        line_tightness: 0.80,
+        draft_bias: 0.58,
+    },
+];
+
+pub fn personality(index: usize) -> Personality {
+    PERSONALITIES[index.min(N - 1)]
+}
+
 pub struct Decision {
     pub drive: Input,
     pub attack: f32,
@@ -16,16 +97,25 @@ pub fn pilot(
     standing: bool,
 ) -> Decision {
     let b = &bikes[index];
+    let p = personality(index);
     let id = index as f32;
     let curve = track.at(b.s + 26.)[6];
     let gap = (bikes[0].s - b.s).clamp(-105., 110.);
     let pace = [49., 54., 58.][level as usize];
-    let line = (curve * 206.).clamp(-3., 3.);
-    let mut aim = line + ((b.s * 0.009) + id * 3.7).sin() * 2.8;
-    let mut target = pace + gap * 0.105 + id * 0.72 - curve.abs() * 240.;
+    let line = (curve * (176. + p.line_tightness * 55.)).clamp(-3.2, 3.2);
+    let weave = (1.15 - p.line_tightness * 0.85) * 2.8;
+    let mut aim = line + ((b.s * 0.009) + id * 3.7).sin() * weave;
+    let corner_drag = 240. * (1.25 - p.corner_skill * 0.50);
+    let mut target = pace + gap * 0.105 + id * 0.72 - curve.abs() * corner_drag;
     let mut attack = 0.;
     let mut urgency = 0.;
     let mut evade = 0.;
+    let mut draft_dist = 24.;
+    let mut draft_x = None;
+    let strike_dz = 1.85 + p.aggression * 0.55;
+    let strike_dx = 2.15 + p.aggression * 0.45;
+    let intercept_dz = 6. + p.aggression * 6.5;
+    let intercept_dx = 3.8 + p.aggression * 2.4;
     for (j, r) in bikes.iter().enumerate() {
         if j == index || r.finish > 0. || r.crash > 0. {
             continue;
@@ -33,19 +123,23 @@ pub fn pilot(
         let dz = track.delta(b.s, r.s);
         let dx = r.x - b.x;
         if (j != 0 || level > 0 || r.stun == 0. && r.hp > 25.)
-            && dz.abs() < 2.
-            && dx.abs() < 2.35
+            && dz.abs() < strike_dz
+            && dx.abs() < strike_dx
             && b.ai_wait <= 0.
         {
             attack = dx.signum();
         }
         if j == 0
-            && (level > 0 || index % 3 == 0)
-            && dz.abs() < 9.
-            && b.ai_wait < 0.9
-            && dx.abs() < 5.
+            && (level > 0 || p.aggression > 0.6 || index % 3 == 0)
+            && dz.abs() < intercept_dz
+            && b.ai_wait < 0.7 + p.aggression * 0.5
+            && dx.abs() < intercept_dx
         {
             aim = r.x - dx.signum() * 1.58;
+        }
+        if (4.5..draft_dist).contains(&dz) && dx.abs() < 4.5 {
+            draft_dist = dz;
+            draft_x = Some(r.x);
         }
         if (0.0..12.).contains(&dz) && dx.abs() < 1.7 {
             let risk = (1. - dz / 12.) * (1.7 - dx.abs());
@@ -62,6 +156,12 @@ pub fn pilot(
             }
         }
     }
+    if let Some(wake_x) = draft_x
+        && urgency == 0.
+        && curve.abs() < 0.008
+    {
+        aim += (wake_x - aim) * p.draft_bias * 0.65;
+    }
     for hazard in oil {
         if hazard.life <= 0. {
             continue;
@@ -74,17 +174,23 @@ pub fn pilot(
     if urgency > 0. {
         aim = b.x + evade * (1.8 + urgency);
     }
-    let steer = ((aim.clamp(1.7 - track.width, track.width - 1.7) - b.x) * 0.38 - b.vx * 0.095
-        + curve * b.speed * b.speed * 0.014)
+    let gain = 0.34 + p.corner_skill * 0.14;
+    let feed = 0.012 + p.corner_skill * 0.004;
+    let steer = ((aim.clamp(1.7 - track.width, track.width - 1.7) - b.x) * gain - b.vx * 0.095
+        + curve * b.speed * b.speed * feed)
         .clamp(-1., 1.);
     // Stagger boost windows rather than sending the entire pack at once.
-    let pursuit = [24., 6., -13.][level as usize];
-    let launch = [0.38, 0.95, 1.55][level as usize] * (0.34 + (index * 3 % 8) as f32 * 0.13);
+    let pursuit = [24., 6., -13.][level as usize] - (p.boost_eagerness - 0.5) * 18.;
+    let min_nitro = 28. - p.boost_eagerness * 20.;
+    let launch = [0.38, 0.95, 1.55][level as usize]
+        * (0.34 + (index * 3 % 8) as f32 * 0.13)
+        * (0.85 + p.boost_eagerness * 0.35);
     let boost = (standing && time < launch)
         || gap > pursuit
-            && b.nitro > 12.
-            && curve.abs() < 0.009
-            && (time * 1.3 + id).sin() > 0.16 - level as f32 * 0.18;
+            && b.nitro > min_nitro
+            && curve.abs() < 0.009 + p.boost_eagerness * 0.002
+            && (time * (1.1 + p.boost_eagerness * 0.4) + id).sin()
+                > 0.34 - p.boost_eagerness * 0.38 - level as f32 * 0.16;
     Decision {
         drive: Input {
             steer,

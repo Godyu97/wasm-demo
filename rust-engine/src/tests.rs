@@ -189,7 +189,7 @@ fn tracks_and_flight() {
                 break;
             }
         }
-        assert_eq!(landed, id == 2);
+        assert_eq!(landed, matches!(id, 2 | 3 | 6));
         assert!(r.laps.iter().all(|t| *t > 0.));
         assert!((r.laps.iter().sum::<f32>() - r.bikes[0].finish).abs() < 0.001);
         assert!(r.top_speed() > 36.);
@@ -406,4 +406,179 @@ fn analog_inputs_have_dead_stop_and_setup_changes_the_ride() {
         assert_eq!(r.bikes[0].tune, tune);
     }
     assert!(speeds[1] < speeds[0] && speeds[0] < speeds[2]);
+}
+
+#[test]
+fn drift_boost_charges_decays_and_triggers_three_tiers() {
+    let mut r = Race::new();
+    r.contest(0, 1, true);
+    let cases = [
+        (0.45_f32, 10.0_f32, 0.45_f32),
+        (0.75_f32, 18.0_f32, 0.75_f32),
+        (0.95_f32, 26.0_f32, 1.10_f32),
+    ];
+    for (idx, (charge, expected_nitro, expected_turbo)) in cases.into_iter().enumerate() {
+        r.challenge.drift_charge = charge;
+        r.bikes[0].slip = 0.1;
+        r.bikes[0].speed = 40.;
+        r.bikes[0].nitro = 10.;
+        r.bikes[0].turbo = 0.;
+        r.bikes[0].events = 0;
+        r.skills();
+        assert_eq!(r.drift_boosts(), idx as u32 + 1);
+        assert_eq!(r.drift_charge(), 0.);
+        assert_ne!(r.bikes[0].events & DRIFT_BOOST, 0);
+        assert_eq!(r.bikes[0].nitro, 10. + expected_nitro);
+        assert_eq!(r.bikes[0].turbo, expected_turbo);
+    }
+
+    // Charging requires slip > 0.34, speed > 26, grounded, healthy.
+    r.reset();
+    assert_eq!((r.drift_charge(), r.drift_boosts()), (0., 0));
+    r.bikes[0].speed = 25.;
+    r.bikes[0].slip = 0.6;
+    r.skills();
+    assert_eq!(r.drift_charge(), 0.);
+
+    r.bikes[0].speed = 45.;
+    for _ in 0..40 {
+        r.skills();
+    }
+    let charged = r.drift_charge();
+    assert!(charged > 0.15 && charged <= 1.);
+
+    // Mid-band slip (0.22..=0.34) decays slowly without releasing.
+    r.bikes[0].slip = 0.28;
+    r.skills();
+    assert!(r.drift_charge() < charged && r.drift_charge() > 0.);
+    assert_eq!(r.drift_boosts(), 0);
+
+    // Airborne or stunned blocks release; crash clears charge.
+    r.challenge.drift_charge = 0.6;
+    r.bikes[0].slip = 0.1;
+    r.bikes[0].stun = 0.2;
+    r.bikes[0].events = 0;
+    r.skills();
+    assert_eq!(r.drift_boosts(), 0);
+    assert_eq!(r.bikes[0].events & DRIFT_BOOST, 0);
+    r.bikes[0].stun = 0.;
+    r.bikes[0].height = 0.5;
+    r.skills();
+    assert_eq!(r.drift_boosts(), 0);
+    r.bikes[0].crash = 1.;
+    r.skills();
+    assert_eq!(r.drift_charge(), 0.);
+}
+
+#[test]
+fn position_weighted_pickups_favor_comeback_and_defense() {
+    let mut trail_counts = [0usize; 5];
+    let mut lead_counts = [0usize; 5];
+    let mut mid_counts = [0usize; 5];
+    for i in 0..36 {
+        let raw = 1 + ((i + i / 6 + 3) % 4) as u8;
+        trail_counts[items::pick_item(8, raw, i) as usize] += 1;
+        lead_counts[items::pick_item(1, raw, i) as usize] += 1;
+        mid_counts[items::pick_item(4, raw, i) as usize] += 1;
+    }
+    // Trailing riders heavily favor Nitro (1), EMP (3), Repair (4); no Oil (2).
+    assert_eq!(trail_counts[2], 0);
+    assert_eq!(trail_counts[1] + trail_counts[3] + trail_counts[4], 36);
+    // Leaders heavily favor Oil (2) and Repair (4).
+    assert!(lead_counts[2] + lead_counts[4] >= 28);
+    assert_eq!(lead_counts[3], 0);
+    // Mid-pack preserves the raw box distribution unchanged.
+    let mut raw_counts = [0usize; 5];
+    for i in 0..36 {
+        raw_counts[(1 + ((i + i / 6 + 3) % 4)) as usize] += 1;
+    }
+    assert_eq!(&mid_counts[1..=4], &raw_counts[1..=4]);
+
+    // End-to-end check via Race::pickups() stays deterministic.
+    let mut r = Race::new();
+    r.bikes[0].s = 500.; // leader (ahead of rivals at 5.8..40)
+    r.boxes[0].s = 500.;
+    r.boxes[0].x = 0.;
+    r.boxes[0].kind = 3; // EMP remapped for leader
+    r.pickups();
+    assert!(matches!(r.bikes[0].item, 2 | 4 | 1));
+    assert_ne!(r.bikes[0].item, 3);
+}
+
+#[test]
+fn seven_rivals_have_distinct_personalities_and_driving_choices() {
+    let personalities: Vec<_> = (1..N).map(ai::personality).collect();
+    for i in 0..personalities.len() {
+        for j in (i + 1)..personalities.len() {
+            let (a, b) = (personalities[i], personalities[j]);
+            assert!(
+                (a.aggression - b.aggression).abs() > 0.05
+                    || (a.corner_skill - b.corner_skill).abs() > 0.05
+                    || (a.boost_eagerness - b.boost_eagerness).abs() > 0.05
+                    || (a.line_tightness - b.line_tightness).abs() > 0.05
+                    || (a.draft_bias - b.draft_bias).abs() > 0.05
+            );
+        }
+    }
+    // Havoc (5) is the most aggressive; Rook (7) is the least aggressive.
+    assert!(ai::personality(5).aggression > ai::personality(7).aggression);
+    // Blaze (2) is the most boost-eager; Rook (7) is the least.
+    assert!(ai::personality(2).boost_eagerness > ai::personality(7).boost_eagerness);
+    // Nova (3) has the highest corner_skill; Ghost (4) has the highest draft_bias.
+    assert!(ai::personality(3).corner_skill > ai::personality(5).corner_skill);
+    assert!(ai::personality(4).draft_bias > ai::personality(5).draft_bias);
+
+    // Verify Ghost (high draft_bias) reacts more strongly to a bike ahead's
+    // lateral offset than Havoc (low draft_bias), isolating draft_bias from
+    // each rival's base weave phase.
+    let track = Track::new(3); // straight start grid
+    let oil = [Slick::default(); N];
+    let measure = |idx: usize, target_x: f32| {
+        let mut bikes = std::array::from_fn(Bike::grid);
+        for b in &mut bikes {
+            b.s = 500.;
+        }
+        bikes[1].s = 32.;
+        bikes[1].x = target_x;
+        bikes[idx].s = 20.;
+        bikes[idx].x = 0.;
+        bikes[idx].speed = 50.;
+        bikes[idx].ai_wait = 2.;
+        ai::pilot(idx, &bikes, &track, &oil, 5., 1, false).drive.steer
+    };
+    let ghost_delta = measure(4, 2.5) - measure(4, -2.5);
+    let havoc_delta = measure(5, 2.5) - measure(5, -2.5);
+    assert!(
+        ghost_delta > havoc_delta,
+        "ghost delta={ghost_delta} havoc delta={havoc_delta}"
+    );
+}
+
+#[test]
+fn crest_jumps_work_on_fuji_and_brooklyn_with_normal_gravity() {
+    for id in [3u8, 6u8] {
+        let mut r = Race::new();
+        r.configure(id, 0);
+        r.contest(0, 1, true);
+        let mut peak_height = 0.0_f32;
+        for _ in 0..8000 {
+            let x = r.bikes[0].x;
+            let steer = if x > 1. {
+                LEFT
+            } else if x < -1. {
+                RIGHT
+            } else {
+                0
+            };
+            r.advance(DT.into(), GAS | NITRO | steer, 0);
+            peak_height = peak_height.max(r.bikes[0].height);
+            if r.bikes[0].finish > 0. {
+                break;
+            }
+        }
+        assert!(
+            peak_height > 0.1 && peak_height < 1.2,
+            "track {id} unexpected peak height {peak_height}"
+        );
+    }
 }

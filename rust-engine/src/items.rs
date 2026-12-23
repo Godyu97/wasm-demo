@@ -15,7 +15,34 @@ pub struct Slick {
     pub life: f32,
 }
 
+// Deterministically bias pickup items by current race standing so trailing
+// riders receive comeback gear (Nitro/EMP/Repair) and leaders receive
+// defensive gear (Oil/Repair).
+pub(crate) fn pick_item(pos: usize, raw_kind: u8, seed: usize) -> u8 {
+    const TRAIL_REPLACE: [u8; 6] = [1, 3, 4, 1, 3, 4];
+    const LEAD_REPLACE: [u8; 6] = [2, 4, 2, 4, 2, 1];
+    if pos >= 5 && raw_kind == 2 {
+        TRAIL_REPLACE[seed % TRAIL_REPLACE.len()]
+    } else if pos <= 2 && (raw_kind == 1 || raw_kind == 3) {
+        LEAD_REPLACE[seed % LEAD_REPLACE.len()]
+    } else {
+        raw_kind
+    }
+}
+
 impl Race {
+    fn race_pos(&self, index: usize) -> usize {
+        let p = self.bikes[index];
+        1 + self
+            .bikes
+            .iter()
+            .enumerate()
+            .filter(|&(j, b)| {
+                j != index && (b.finish > 0. && b.finish != p.finish || b.s > p.s)
+            })
+            .count()
+    }
+
     pub fn deploy(&mut self, i: usize) {
         let b = &mut self.bikes[i];
         if b.item == 0 || b.cooldown > 0. || b.stun > 0. || b.crash > 0. {
@@ -64,12 +91,14 @@ impl Race {
         }
     }
     pub fn pickups(&mut self) {
-        for p in &mut self.boxes {
+        let positions: [usize; N] = std::array::from_fn(|i| self.race_pos(i));
+        let ticks = self.ticks as usize;
+        for (box_idx, p) in self.boxes.iter_mut().enumerate() {
             if p.wait > 0. {
                 p.wait = (p.wait - DT).max(0.);
                 continue;
             }
-            for b in &mut self.bikes {
+            for (rider_idx, b) in self.bikes.iter_mut().enumerate() {
                 if b.finish == 0.
                     && b.height < 1.5
                     && b.item == 0
@@ -77,7 +106,15 @@ impl Race {
                     && (b.x - p.x).abs() < 1.35
                     && self.track.delta(b.s, p.s).abs() < 1.3
                 {
-                    b.item = p.kind;
+                    b.item = if self.solo {
+                        p.kind
+                    } else {
+                        pick_item(
+                            positions[rider_idx],
+                            p.kind,
+                            box_idx + rider_idx * 7 + ticks,
+                        )
+                    };
                     b.events |= COLLECT;
                     p.wait = 5.;
                     break;

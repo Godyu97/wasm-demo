@@ -14,6 +14,8 @@ export class Race {
     current(): number;
     draft(): number;
     draft_passes(): number;
+    drift_boosts(): number;
+    drift_charge(): number;
     gate_count(): number;
     gate_distance(index: number): number;
     gate_offset(index: number): number;
@@ -51,6 +53,8 @@ export interface InitOutput {
     readonly race_current: (a: number) => number;
     readonly race_draft: (a: number) => number;
     readonly race_draft_passes: (a: number) => number;
+    readonly race_drift_boosts: (a: number) => number;
+    readonly race_drift_charge: (a: number) => number;
     readonly race_gate_count: (a: number) => number;
     readonly race_gate_distance: (a: number, b: number) => number;
     readonly race_gate_offset: (a: number, b: number) => number;

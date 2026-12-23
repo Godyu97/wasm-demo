@@ -239,3 +239,34 @@ test("A standing-start cup race stops after exactly two laps on every route", ()
     race.free();
   }
 });
+
+test("Drift-boost exports are available and reset cleanly", () => {
+  const race = new Race();
+  try {
+    race.configure(0, 0);
+    race.contest(0, 1, true);
+    assert.equal(race.drift_charge(), 0);
+    assert.equal(race.drift_boosts(), 0);
+    let maxCharge = 0;
+    let sawEvent = false;
+    for (let i = 0; i < 600; i++) {
+      // Alternate sustained hard steering at speed to build drift charge, then straighten.
+      const steer = i < 180 ? 0 : i < 360 ? 1 : 0;
+      race.axes(steer, 1, 0);
+      race.advance(1 / 60, steer ? 16 : 0, 0);
+      maxCharge = Math.max(maxCharge, race.drift_charge());
+      const state = new Float32Array(
+        memory.buffer,
+        race.state_ptr() + race.current() * race.state_size() * 4,
+        race.state_size(),
+      );
+      if (state[HEADER + 24] & 131072) sawEvent = true;
+    }
+    assert.ok(maxCharge > 0 || race.drift_boosts() > 0 || sawEvent, `drift charge=${maxCharge}`);
+    race.reset();
+    assert.equal(race.drift_charge(), 0);
+    assert.equal(race.drift_boosts(), 0);
+  } finally {
+    race.free();
+  }
+});

@@ -126,6 +126,7 @@ impl Circuit {
             r.brake_now() as u8 as f32,
             r.clean_turns() as f32,
             r.turn_count() as f32,
+            r.drift_charge(),
         ])
     }
 
@@ -140,6 +141,7 @@ impl Circuit {
             r.lap_time(0),
             r.lap_time(1),
             r.lap_time(2),
+            r.drift_boosts() as f32,
         ])
     }
 
@@ -199,5 +201,7 @@ mod tests {
                 assert_eq!(x, expected);
             }
         }
+        assert_eq!(race.guidance().len(), 6 * 4);
+        assert_eq!(race.results().len(), 9 * 4);
     }
 }

@@ -89,6 +89,20 @@ export class Race {
     /**
      * @returns {number}
      */
+    drift_boosts() {
+        const ret = wasm.race_drift_boosts(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    drift_charge() {
+        const ret = wasm.race_drift_charge(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
     gate_count() {
         const ret = wasm.race_gate_count(this.__wbg_ptr);
         return ret >>> 0;

@@ -228,16 +228,26 @@ impl Bike {
             * 11.;
         self.s += self.speed * dt * (1. - (self.vx / 42.).powi(2))
             / (1. - curve * self.x).clamp(0.84, 1.16);
-        if track.id == 2 {
+        if matches!(track.id, 2 | 3 | 6) {
             let next = track.at(self.s);
-            // Integrate along the magnetic road's normal. Launch once at the
-            // crest, using the approach grade over the preceding 12 metres.
-            let crest = p[5] > 0. && next[5] <= 0. && (p[5] - next[5]) * v > 6. * dt;
+            let gravity = if track.id == 2 { 6. } else { 9.81 };
+            let (threshold, lookback, max_vy, min_speed) = if track.id == 2 {
+                (6., 12., 6., 0.)
+            } else {
+                (3.2, 48., 3.2, 52.)
+            };
+            // Integrate along the road normal. Launch once at the crest, using
+            // the approach grade over the preceding metres. World tracks (Mount
+            // Fuji and Brooklyn Bridge) use real gravity for a subtle hop.
+            let crest = p[5] > 0.
+                && next[5] <= 0.
+                && v > min_speed
+                && (p[5] - next[5]) * v > threshold * dt;
             if self.height > 0. || crest {
                 if self.height == 0. {
-                    self.vy = (v * track.at(self.s - 12.)[5].sin()).clamp(0., 6.);
+                    self.vy = (v * track.at(self.s - lookback)[5].sin()).clamp(0., max_vy);
                 }
-                self.vy -= 6. * dt;
+                self.vy -= gravity * dt;
                 self.height = (self.height + self.vy * dt).max(0.);
                 if self.height == 0. {
                     self.pitch = -0.09;
