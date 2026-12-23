@@ -15,6 +15,8 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
     private var smokeTex = 0
     private var flareTex = 0
     private var ribbonTex = 0
+    private var contactShadowTex = 0
+    private var shadowQuad: StaticMesh? = null
     private var skyDome: StaticMesh? = null
 
     private var motoAssets: MotoAssets? = null
@@ -50,10 +52,12 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
         shaders = ShaderLib()
         whiteTex = uploadTexture(createSolidBitmap(-1), mipmap = false)
         noiseTex = noiseTexture256(951)
-        leatherNormTex = uploadTexture(loadAssetBitmap(assets, "leather-normal") ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true)
-        smokeTex = uploadTexture(radialGlowBitmap(0xBEC9E0, 128, 0.85f, 0.25f), mipmap = false)
-        flareTex = uploadTexture(radialGlowBitmap(0xFFF1C0, 128, 1f, 0.22f), mipmap = false)
+        leatherNormTex = uploadTexture(loadAssetBitmap(assets, "leather-normal", maxDim = 256) ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true)
+        smokeTex = uploadTexture(radialGlowBitmap(0xBEC9E0, 64, 0.85f, 0.25f), mipmap = false)
+        flareTex = uploadTexture(radialGlowBitmap(0xFFF1C0, 64, 1f, 0.22f), mipmap = false)
         ribbonTex = uploadTexture(ribbonAlphaBitmap(), mipmap = false)
+        contactShadowTex = uploadTexture(radialGlowBitmap(0x000000, 128, 0.96f, 0.45f), mipmap = false)
+        shadowQuad = StaticMesh(buildPlaneQuad(1f, 1f).toBuffer(), 6)
         val sd = buildSphere(36, 20)
         skyDome = StaticMesh(sd.toBuffer(), sd.vertexCount)
         glEnable(GL_DEPTH_TEST)
@@ -128,10 +132,16 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
 
     fun garage(cfg: Setup, angle: Float, showTracks: Boolean, detail: Boolean, dt: Float, time: Float) {
         val sh = shaders ?: return
+        // Release track GPU memory while browsing garage / track select.
+        if (trackScene != null) {
+            trackScene?.dispose()
+            trackScene = null
+            activeTrackId = -1
+        }
         val sc = garageScene ?: GarageScene(assets, whiteTex, skyDome!!).also { garageScene = it }
         val hero = ensurePlayerBike(cfg.body, cfg.lights)
         val r = if (previewRoadTrack == cfg.track) previewRoad else null
-        sc.render(sh, hero, angle, neon[cfg.lights.coerceIn(0, neon.lastIndex)], showTracks, detail, r, cfg.track, aspect, vpW, vpH, dt, time)
+        sc.render(sh, hero, angle, neon[cfg.lights.coerceIn(0, neon.lastIndex)], showTracks, detail, r, cfg.track, aspect, vpW, vpH, dt, time, selectedWeapon = cfg.weapon)
     }
 
     fun moto(
@@ -153,6 +163,11 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
         val sh = shaders ?: return
         val cfg = plan.setup
         val ma = ensureMotoAssets()
+        // Release garage FBO + textures while racing to keep Mali GL mtrack low.
+        if (garageScene != null) {
+            garageScene?.dispose()
+            garageScene = null
+        }
         if (trackScene == null || activeTrackId != cfg.track) {
             trackScene?.dispose()
             trackScene = TrackScene(cfg.track, road, gates, assets, whiteTex, noiseTex, skyDome!!)
@@ -185,6 +200,25 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
             road, playerDist, playerSpeed, playerOffset, playerLean, playerY,
             wrecked, playerBoost, playerEvents, hitSide, hitPower, countdown, aspect, dt, time,
         )
+        // Fix portrait start-grid wheel clipping: pull camera back and widen FOV gently
+        // so both front and rear wheels fit horizontally inside narrow aspect < 1f viewports.
+        if (!podium && !replayOrbit && countdown > 0f && aspect < 1f) {
+            val t = ((countdown - 0.45f) / 2.55f).coerceIn(0f, 1f)
+            val blend = t * t * (3f - 2f * t)
+            val narrow = (1f - aspect).coerceIn(0f, 0.7f)
+            val targetFov = (chase.fov + 12f * narrow * blend).coerceAtMost(72f)
+            val fovRad = targetFov * 0.017453292f
+            val dx = chase.eyeX - chase.tgtX
+            val dy = chase.eyeY - chase.tgtY
+            val dz = chase.eyeZ - chase.tgtZ
+            val curDist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.5f)
+            val neededDist = 1.88f / (tan(fovRad * 0.5f) * aspect.coerceAtLeast(0.25f))
+            val pull = 1f + (max(1f, neededDist / curDist) - 1f) * blend
+            chase.fov = targetFov
+            chase.eyeX = chase.tgtX + dx * pull
+            chase.eyeZ = chase.tgtZ + dz * pull
+            chase.eyeY = chase.tgtY + dy * (1f + 0.32f * (pull - 1f))
+        }
         if (podium) {
             chase.podium(road, playerDist, playerOffset, s[8], playerY, s[10], podiumTime, aspect > 1.2f, aspect)
         } else if (replayOrbit && plan.replay) {
@@ -262,6 +296,31 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
             val exB = (if (i == 0) 1.0f else (colHex and 255) / 255f)
             val rx = rootMat[0]; val ry = rootMat[1]; val rz = rootMat[2]
             val fxX = -rootMat[8]; val fxZ = -rootMat[10]
+
+            // Grounding contact shadow directly under tires during races (before bike draw so tires stay crisp)
+            val sq = shadowQuad
+            if (sq != null && gDrop < 2.4f && contactShadowTex != 0) {
+                val sAlpha = ((1f - gDrop * 0.38f) * if (i == 0) 0.76f else 0.62f).coerceIn(0f, 0.78f)
+                val spread = 1f + gDrop * 0.25f
+                glEnable(GL_BLEND)
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                glDepthMask(false)
+                val unlit = sh.unlit
+                unlit.use()
+                glUniformMatrix4fv(unlit.u("uVP"), 1, false, vp, 0)
+                glUniform3f(unlit.u("uEye"), chase.eyeX, chase.eyeY, chase.eyeZ)
+                glUniform4f(unlit.u("uFog"), 0f, 0f, 0f, 0f)
+                glUniform1f(unlit.u("uTone"), 0f)
+                glUniform3f(unlit.u("uGain"), 1f, 1f, 1f)
+                glBindTexture(GL_TEXTURE_2D, contactShadowTex)
+                Matrix.translateM(mv, 0, rootMat, 0, 0f, -gDrop + 0.032f, 0.05f)
+                Matrix.rotateM(mv, 0, -90f, 1f, 0f, 0f)
+                Matrix.scaleM(mv, 0, 1.18f * spread, 2.58f * spread, 1f)
+                sq.drawSingle(mv, 1f, 1f, 1f, sAlpha)
+                glDepthMask(true)
+                glDisable(GL_BLEND)
+                ts.prepareRiderLights(sh, chase.eyeX, chase.eyeY, chase.eyeZ, vp)
+            }
 
             var tipSeen = false
             rig.draw(
@@ -365,11 +424,12 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
         fx?.dispose(); fx = null
         screenFx?.dispose(); screenFx = null
         motoAssets?.dispose(); motoAssets = null
+        shadowQuad?.dispose(); shadowQuad = null
         skyDome?.dispose(); skyDome = null
         shaders?.dispose(); shaders = null
-        val t = listOf(whiteTex, noiseTex, leatherNormTex, smokeTex, flareTex, ribbonTex).filter { it != 0 }
+        val t = listOf(whiteTex, noiseTex, leatherNormTex, smokeTex, flareTex, ribbonTex, contactShadowTex).filter { it != 0 }
         if (t.isNotEmpty()) glDeleteTextures(t.size, t.toIntArray(), 0)
-        whiteTex = 0; noiseTex = 0; leatherNormTex = 0; smokeTex = 0; flareTex = 0; ribbonTex = 0
+        whiteTex = 0; noiseTex = 0; leatherNormTex = 0; smokeTex = 0; flareTex = 0; ribbonTex = 0; contactShadowTex = 0
     }
 
     fun dispose() = releaseAll()

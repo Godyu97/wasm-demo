@@ -9,8 +9,9 @@ import androidx.core.graphics.createBitmap
 import kotlin.math.*
 
 internal fun blossomBitmap(): Bitmap {
-    val bitmap = createBitmap(256, 256)
+    val bitmap = createBitmap(128, 128)
     val canvas = Canvas(bitmap)
+    canvas.scale(0.5f, 0.5f)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     val rng = SeededRng(1208)
     repeat(115) {
@@ -18,12 +19,12 @@ internal fun blossomBitmap(): Bitmap {
         val r = 93f * sqrt(rng.next())
         val x = 128f + cos(a) * r
         val y = 128f + sin(a) * r
-        val tint = 50f + y * .41f - rng.next() * 44f
-        repeat(55) {
+        val tint = 64f + y * .36f - rng.next() * 38f
+        repeat(45) {
             val radius = rng.next() * 26f
             val angle = rng.next() * 6.283f
-            val green = (256f - tint + rng.next() * 90f).toInt().coerceIn(60, 255)
-            paint.color = Color.rgb(255, green, min(255, green + 32))
+            val green = (228f - tint + rng.next() * 68f).toInt().coerceIn(115, 224)
+            paint.color = Color.rgb(246, green, min(238, green + 26))
             canvas.drawCircle(x + radius * sin(angle), y + radius * cos(angle), 1.3f + rng.next() * 5f, paint)
         }
     }
@@ -36,12 +37,35 @@ internal fun uploadTexture(
     repeatY: Boolean = false,
     mipmap: Boolean = true,
     recycle: Boolean = true,
+    maxSize: Int = 0,
+    rgb565: Boolean = false,
 ): Int {
+    var src = bitmap
+    var ownsSrc = recycle
+    if (maxSize > 0 && (src.width > maxSize || src.height > maxSize)) {
+        val scale = maxSize.toFloat() / max(src.width, src.height)
+        val nw = (src.width * scale).roundToInt().coerceAtLeast(1)
+        val nh = (src.height * scale).roundToInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(src, nw, nh, true)
+        if (scaled !== src) {
+            if (ownsSrc) src.recycle()
+            src = scaled
+            ownsSrc = true
+        }
+    }
+    if (rgb565 && src.config != Bitmap.Config.RGB_565) {
+        val converted = src.copy(Bitmap.Config.RGB_565, false)
+        if (converted != null) {
+            if (ownsSrc) src.recycle()
+            src = converted
+            ownsSrc = true
+        }
+    }
     val ids = IntArray(1)
     glGenTextures(1, ids, 0)
     glBindTexture(GL_TEXTURE_2D, ids[0])
-    GLUtils.texImage2D(GL_TEXTURE_2D, 0, bitmap, 0)
-    if (recycle) bitmap.recycle()
+    GLUtils.texImage2D(GL_TEXTURE_2D, 0, src, 0)
+    if (ownsSrc) src.recycle()
     if (mipmap) {
         glGenerateMipmap(GL_TEXTURE_2D)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
@@ -67,26 +91,55 @@ internal fun uploadRawRgba(w: Int, h: Int, pixels: ByteArray, repeat: Boolean = 
     return ids[0]
 }
 
-internal fun loadAssetBitmap(assets: AssetManager, name: String, sampleSize: Int = 1): Bitmap? =
-    try {
-        assets.open("$name.webp").use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sampleSize }) }
-    } catch (_: Exception) {
-        null
+internal fun loadAssetBitmap(
+    assets: AssetManager,
+    name: String,
+    sampleSize: Int = 1,
+    maxDim: Int = 0,
+    rgb565: Boolean = false,
+): Bitmap? = try {
+    var effectiveSample = sampleSize.coerceAtLeast(1)
+    if (maxDim > 0) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        assets.open("$name.webp").use { BitmapFactory.decodeStream(it, null, bounds) }
+        val largest = max(bounds.outWidth, bounds.outHeight)
+        while (largest / (effectiveSample * 2) >= maxDim) {
+            effectiveSample *= 2
+        }
     }
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = effectiveSample
+        if (rgb565) inPreferredConfig = Bitmap.Config.RGB_565
+    }
+    val decoded = assets.open("$name.webp").use { BitmapFactory.decodeStream(it, null, opts) }
+    if (decoded != null && maxDim > 0 && (decoded.width > maxDim || decoded.height > maxDim)) {
+        val scale = maxDim.toFloat() / max(decoded.width, decoded.height)
+        val nw = (decoded.width * scale).roundToInt().coerceAtLeast(1)
+        val nh = (decoded.height * scale).roundToInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(decoded, nw, nh, true)
+        if (scaled !== decoded) decoded.recycle()
+        scaled
+    } else {
+        decoded
+    }
+} catch (_: Exception) {
+    null
+}
 
 internal fun createSolidBitmap(argb: Int): Bitmap = createBitmap(2, 2).apply { eraseColor(argb) }
 
 internal fun noiseTexture256(seed: Int = 951): Int {
     val rng = SeededRng(seed)
-    val pixels = ByteArray(256 * 256 * 4)
-    for (i in 0 until 256 * 256) {
+    val size = 128
+    val pixels = ByteArray(size * size * 4)
+    for (i in 0 until size * size) {
         val v = (rng.next() * 255f).toInt().coerceIn(0, 255).toByte()
         pixels[i * 4] = v
         pixels[i * 4 + 1] = v
         pixels[i * 4 + 2] = v
         pixels[i * 4 + 3] = (-1).toByte()
     }
-    return uploadRawRgba(256, 256, pixels, repeat = true)
+    return uploadRawRgba(size, size, pixels, repeat = true)
 }
 
 internal fun radialGlowBitmap(colorHex: Int, size: Int = 128, coreAlpha: Float = 1f, midStop: Float = 0.28f): Bitmap =
@@ -202,7 +255,7 @@ internal fun roadMaskBitmap(): Bitmap {
 }
 
 // Carbon fiber twill weave mirroring Web's livery.ts twill().
-internal fun twillBitmap(): Bitmap = createBitmap(128, 128).apply {
+internal fun twillBitmap(): Bitmap = createBitmap(128, 128, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
     c.drawColor(0xFF616374.toInt())
     val p = Paint()
@@ -221,8 +274,10 @@ internal fun twillBitmap(): Bitmap = createBitmap(128, 128).apply {
 }
 
 // Side fairing printed graphics mirroring Web's livery.ts graphics().
-internal fun liveryBitmap(colorHex: Int, neonHex: Int): Bitmap = createBitmap(1024, 1536).apply {
+// Rendered at 512x768 RGB_565 (canvas scaled 0.5x) to cut VRAM 8x vs 1024x1536 ARGB_8888.
+internal fun liveryBitmap(colorHex: Int, neonHex: Int): Bitmap = createBitmap(512, 768, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val gold = colorHex == 0xFF9C29
     val base = colorHex or 0xFF000000.toInt()
@@ -312,8 +367,9 @@ internal fun liveryBitmap(colorHex: Int, neonHex: Int): Bitmap = createBitmap(10
 }
 
 // Tire tread + sidewall lettering mirroring Web's livery.ts tread().
-internal fun treadBitmap(): Bitmap = createBitmap(1024, 256).apply {
+internal fun treadBitmap(): Bitmap = createBitmap(512, 128, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val rng = SeededRng(77)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     p.shader = LinearGradient(
@@ -324,7 +380,7 @@ internal fun treadBitmap(): Bitmap = createBitmap(1024, 256).apply {
     )
     c.drawRect(0f, 0f, 1024f, 256f, p)
     p.shader = null
-    repeat(4000) {
+    repeat(2400) {
         p.color = if (rng.next() > 0.5f) 0x30000000 else 0x12FFFFFF
         c.drawRect(rng.next() * 1024f, rng.next() * 256f, rng.next() * 1024f + 2f, rng.next() * 256f + 1.2f, p)
     }
@@ -371,13 +427,14 @@ internal fun treadBitmap(): Bitmap = createBitmap(1024, 256).apply {
 }
 
 // Perforated brake rotor with alpha holes mirroring Web's livery.ts brakeDisc().
-internal fun brakeDiscBitmap(): Bitmap = createBitmap(256, 256).apply {
+internal fun brakeDiscBitmap(): Bitmap = createBitmap(128, 128).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val rng = SeededRng(71)
     c.translate(128f, 128f)
     c.drawColor(0xFF989BA5.toInt())
     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f }
-    repeat(140) {
+    repeat(100) {
         p.color = if (rng.next() < 0.5f) 0x55FBFFFF else 0x55252733
         c.drawCircle(0f, 0f, 78f + rng.next() * 50f, p)
     }
@@ -390,8 +447,10 @@ internal fun brakeDiscBitmap(): Bitmap = createBitmap(256, 256).apply {
 }
 
 // Rider leather jacket texture mirroring Web's motorcycle.ts jacket().
-internal fun jacketBitmap(index: Int, colorHex: Int): Bitmap = createBitmap(512, 384).apply {
+// Rendered at 256x192 RGB_565 (x8 bikes saves ~7 MB vs 512x384 ARGB_8888).
+internal fun jacketBitmap(index: Int, colorHex: Int): Bitmap = createBitmap(256, 192, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val rng = SeededRng(index + 3)
     val base = colorHex or 0xFF000000.toInt()
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -431,7 +490,7 @@ internal fun jacketBitmap(index: Int, colorHex: Int): Bitmap = createBitmap(512,
     p.textSize = 38f
     c.drawText("VOLT", 0f, 302f, p)
     c.restore()
-    repeat(1800) {
+    repeat(1000) {
         p.color = if (rng.next() > 0.5f) 0x0DFFFFFF else 0x18000000
         val rx = rng.next() * 512f
         val ry = rng.next() * 384f
@@ -440,8 +499,9 @@ internal fun jacketBitmap(index: Int, colorHex: Int): Bitmap = createBitmap(512,
 }
 
 // Garage 07 weathered wall sign (Web garage.ts).
-internal fun garageSignBitmap(): Bitmap = createBitmap(512, 512).apply {
+internal fun garageSignBitmap(): Bitmap = createBitmap(256, 256).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val rng = SeededRng(211)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     p.color = 0xFF758198.toInt()
@@ -453,7 +513,7 @@ internal fun garageSignBitmap(): Bitmap = createBitmap(512, 512).apply {
     p.textSize = 25f
     c.drawText("B A Y  /  M R - 0 7", 80f, 412f, p)
     p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-    repeat(70) {
+    repeat(50) {
         val y = rng.next() * 512f
         c.drawRect(0f, y, 512f, y + 0.8f + rng.next() * 1.5f, p)
     }
@@ -468,8 +528,9 @@ private fun drawChequers(c: Canvas, x: Float, y: Float, cols: Int, rows: Int, st
     }
 }
 
-internal fun finishBannerBitmap(): Bitmap = createBitmap(1024, 128).apply {
+internal fun finishBannerBitmap(): Bitmap = createBitmap(512, 64, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     c.drawColor(0xFF14101E.toInt())
     drawChequers(c, 0f, 0f, 7, 4, 32f)
     drawChequers(c, 800f, 0f, 7, 4, 32f)
@@ -484,13 +545,16 @@ internal fun finishBannerBitmap(): Bitmap = createBitmap(1024, 128).apply {
     c.drawText("FINISH", 510f, 91f, p)
 }
 
-internal fun finishStripeBitmap(): Bitmap = createBitmap(1024, 64).apply {
-    drawChequers(Canvas(this), 0f, 0f, 32, 2, 32f)
+internal fun finishStripeBitmap(): Bitmap = createBitmap(512, 32, Bitmap.Config.RGB_565).apply {
+    val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
+    drawChequers(c, 0f, 0f, 32, 2, 32f)
 }
 
 // Trackside sponsor board (Web architecture.ts).
-internal fun sponsorBitmap(id: Int): Bitmap = createBitmap(768, 256).apply {
+internal fun sponsorBitmap(id: Int): Bitmap = createBitmap(384, 128, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val color = intArrayOf(0xFFFF5B45.toInt(), 0xFFFF2880.toInt(), 0xFF32E7FF.toInt(),
         0xFFFFA0BB.toInt(), 0xFF73FFCA.toInt(), 0xFFFF6BEC.toInt(), 0xFFFFC257.toInt())[id]
     c.drawColor(0xFF090C19.toInt())
@@ -516,8 +580,9 @@ internal fun sponsorBitmap(id: Int): Bitmap = createBitmap(768, 256).apply {
 }
 
 // Cyan turn chevron road sign (Web coast.ts).
-internal fun roadSignBitmap(): Bitmap = createBitmap(256, 256).apply {
+internal fun roadSignBitmap(): Bitmap = createBitmap(128, 128, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     c.drawColor(0xFF0B0B13.toInt())
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     p.style = Paint.Style.STROKE; p.strokeWidth = 7f; p.color = 0xFF16FBFF.toInt()
@@ -530,8 +595,9 @@ internal fun roadSignBitmap(): Bitmap = createBitmap(256, 256).apply {
 }
 
 // Boost gate translucent portal arch (Web line.ts).
-internal fun boostPortalBitmap(): Bitmap = createBitmap(768, 512).apply {
+internal fun boostPortalBitmap(): Bitmap = createBitmap(384, 256).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     for (side in intArrayOf(1, -1)) {
         c.save()
@@ -561,8 +627,9 @@ internal fun boostPortalBitmap(): Bitmap = createBitmap(768, 512).apply {
 }
 
 // Diamond pickup insignia sprites (Web effects.ts).
-internal fun pickupInsigniaBitmap(kind: Int): Bitmap = createBitmap(128, 128).apply {
+internal fun pickupInsigniaBitmap(kind: Int): Bitmap = createBitmap(96, 96).apply {
     val c = Canvas(this)
+    c.scale(96f / 128f, 96f / 128f)
     val col = intArrayOf(0, 0xFF10EAFF.toInt(), 0xFFFFAC2B.toInt(), 0xFFBF71FF.toInt(), 0xFF37FC94.toInt())[kind]
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val diamond = Path().apply {
@@ -594,8 +661,9 @@ internal fun pickupInsigniaBitmap(kind: Int): Bitmap = createBitmap(128, 128).ap
 }
 
 // High-craft Arena paving with subtle grain & brass compass magic circle (Web world.ts).
-internal fun arenaPavingBitmap(): Bitmap = createBitmap(1024, 1024).apply {
+internal fun arenaPavingBitmap(): Bitmap = createBitmap(512, 512, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val rng = SeededRng(32)
     c.drawColor(0xFF23203E.toInt())
@@ -608,7 +676,7 @@ internal fun arenaPavingBitmap(): Bitmap = createBitmap(1024, 1024).apply {
         c.drawRect(i * 128f + 3f, j * 128f + 3f, i * 128f + 125f, j * 128f + 125f, p)
     }
     p.style = Paint.Style.FILL
-    repeat(26000) {
+    repeat(10000) {
         p.color = if (rng.next() > 0.5f) 0x0CFFFFFF else 0x0C000000
         val x = rng.next() * 1024f
         val y = rng.next() * 1024f
@@ -626,8 +694,9 @@ internal fun arenaPavingBitmap(): Bitmap = createBitmap(1024, 1024).apply {
 }
 
 // High-craft Arena twilight panorama with stars, moon, wispy clouds & 3-layer city silhouette (Web world.ts).
-internal fun arenaPanoramaBitmap(): Bitmap = createBitmap(2048, 1024).apply {
+internal fun arenaPanoramaBitmap(): Bitmap = createBitmap(1024, 512, Bitmap.Config.RGB_565).apply {
     val c = Canvas(this)
+    c.scale(0.5f, 0.5f)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
     val rng = SeededRng(91)
     p.shader = LinearGradient(
@@ -638,7 +707,7 @@ internal fun arenaPanoramaBitmap(): Bitmap = createBitmap(2048, 1024).apply {
     )
     c.drawRect(0f, 0f, 2048f, 1024f, p)
     p.shader = null
-    repeat(1800) {
+    repeat(1200) {
         p.color = Color.argb((rng.next() * 235f + 20f).toInt(), 255, 247, 218)
         val x = rng.next() * 2048f
         val y = rng.next() * 420f
@@ -650,7 +719,7 @@ internal fun arenaPanoramaBitmap(): Bitmap = createBitmap(2048, 1024).apply {
     p.shader = null
     p.color = 0xFFFFF4D9.toInt()
     c.drawOval(mx - 26f, my - 30f, mx + 26f, my + 30f, p)
-    repeat(140) {
+    repeat(100) {
         val cx = rng.next() * 2048f
         val cy = 280f + rng.next() * 190f
         p.color = if (it % 2 == 0) 0x24F4AABE else 0x2B4F3670

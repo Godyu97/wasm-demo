@@ -400,36 +400,36 @@ internal class ShaderLib {
                 vec3 T = normalize(vTan);
                 vec3 B = cross(N, T);
                 vec3 nm = texture2D(uNormal, fineUv).xyz * 2.0 - 1.0;
-                N = normalize(N + (T * nm.x + B * nm.y) * 0.34);
+                N = normalize(N + (T * nm.x + B * nm.y) * 0.52);
 
-                float roughBase = (uRoute > 0.5 && uRoute < 1.5) ? 0.83 : 1.0;
-                float roughnessFactor = clamp(roughBase * mask.g, 0.08, 1.0);
-                float gloss = pow(1.0 - roughnessFactor, 2.5);
+                float roughBase = (uRoute > 0.5 && uRoute < 1.5) ? 0.85 : 1.0;
+                float roughnessFactor = clamp(roughBase * mask.g, 0.12, 1.0);
+                float gloss = pow(1.0 - roughnessFactor, 2.3);
 
                 vec3 V = normalize(uEye - vPos);
                 vec3 L = normalize(uSun);
                 vec3 H = normalize(L + V);
                 float NdotL = max(dot(N, L), 0.0);
-                vec3 keyCol = (uRoute < 0.5) ? vec3(1.0, 0.68, 0.48) * 1.45 : (uRoute < 1.5) ? vec3(1.0, 0.32, 0.56) * 0.95 : vec3(0.71, 0.93, 1.0) * 0.95;
-                vec3 hemi = mix(vec3(0.2, 0.15, 0.25), (uRoute < 0.5 ? vec3(0.72, 0.52, 0.68) : vec3(0.45, 0.56, 0.88)), 0.75);
-                vec3 col = albedo * (hemi * 0.48 + keyCol * NdotL * 0.75);
-                col += keyCol * pow(max(dot(N, H), 0.0), mix(120.0, 8.0, roughnessFactor)) * gloss * 0.55;
+                vec3 keyCol = (uRoute < 0.5) ? vec3(1.0, 0.78, 0.62) * 1.28 : (uRoute < 1.5) ? vec3(0.95, 0.42, 0.66) * 0.88 : vec3(0.71, 0.93, 1.0) * 0.95;
+                vec3 hemi = mix(vec3(0.24, 0.22, 0.30), (uRoute < 0.5 ? vec3(0.68, 0.60, 0.72) : vec3(0.45, 0.58, 0.88)), 0.76);
+                vec3 col = albedo * (hemi * 0.62 + keyCol * NdotL * 0.82);
+                col += keyCol * pow(max(dot(N, H), 0.0), mix(112.0, 10.0, roughnessFactor)) * gloss * 0.42;
 
-                float u = p.x + 0.075 * nm.x;
+                float u = p.x + 0.065 * nm.x;
                 float along = mod(p.y - uOrigin + 120.0, 120.0) / 3.0;
                 if (uTier > 1.5 && along >= 0.0 && along < 1.0) {
                     vec3 lf = texture2D(uRoadLights, vec2(clamp(u, 0.0, 1.0), along)).rgb;
-                    col *= 1.0 - lf.g * 0.72;
-                    col += vec3(lf.r * 0.88, 0.035 * lf.r, lf.b * 0.92) * gloss * 0.78;
+                    col *= 1.0 - lf.g * 0.84;
+                    col += vec3(lf.r * 0.34, 0.025 * lf.r, lf.b * 0.58) * gloss * 0.48;
                 }
-                float breakup = 0.48 + 0.52 * pow(abs(sin(p.y * 4.71 + nm.x * 12.0)), 3.0);
-                vec3 left = vec3(0.006, 0.48, 0.88) * exp(-14.0 * abs(u - 0.135));
-                vec3 right = (uRoute > 1.5 ? vec3(0.18, 0.24, 0.95) : (uRoute > 0.5 ? vec3(0.88, 0.02, 0.20) : vec3(0.75, 0.12, 0.16))) * exp(-14.0 * abs(u - 0.86));
-                col += min(1.0, uTier) * gloss * (left + right) * breakup * 1.15;
+                float breakup = 0.45 + 0.55 * pow(abs(sin(p.y * 4.71 + nm.x * 12.0)), 3.0);
+                vec3 left = vec3(0.008, 0.42, 0.78) * exp(-22.0 * abs(u - 0.135));
+                vec3 right = (uRoute > 1.5 ? vec3(0.16, 0.24, 0.88) : (uRoute > 0.5 ? vec3(0.58, 0.04, 0.22) : vec3(0.48, 0.10, 0.15))) * exp(-22.0 * abs(u - 0.86));
+                col += min(1.0, uTier) * gloss * (left + right) * breakup * 0.58;
 
                 if (uRoute < 0.5) {
                     float streak = dot(normalize(V.xz + vec2(0.0001)), normalize(vec2(-uSun.x, -uSun.z)));
-                    col += vec3(1.75, 0.42, 0.19) * pow(max(0.0, streak), 29.0) * pow(1.0 - abs(V.y), 3.0) * gloss;
+                    col += vec3(0.92, 0.34, 0.18) * pow(max(0.0, streak), 38.0) * pow(1.0 - abs(V.y), 3.2) * gloss * 0.62;
                 } else if (uRoute > 1.5) {
                     col += vec3(0.008, 0.13, 0.23) * (0.13 + step(0.98, fract(p.y * 4.0)));
                 }

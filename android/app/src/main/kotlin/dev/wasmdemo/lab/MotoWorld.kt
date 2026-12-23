@@ -35,9 +35,13 @@ internal class Road(val table: FloatArray, val length: Float, val width: Float) 
 // steel trusses, neon cross-braces, 07 sign, tool rack, turntable ticks, and 3D holo track map!
 internal class GarageScene(assets: AssetManager, private val whiteTex: Int, private val skyDome: StaticMesh) {
     private val beamsMesh: StaticMesh
+    private val upperBeamsMesh: StaticMesh
     private val cyanMesh: StaticMesh
+    private val upperCyanMesh: StaticMesh
     private val redMesh: StaticMesh
+    private val upperRedMesh: StaticMesh
     private val rackMesh: StaticMesh
+    private val rackWeapons: Array<StaticMesh>
     private val floorQuad: StaticMesh
     private val unitQuad: StaticMesh
     private val signTex: Int
@@ -49,49 +53,56 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
     private val rainVbo: Int
     private val rainCount = 800
 
-    // Offscreen mirror FBO (512x384) for real-time wet concrete floor reflection
+    // Offscreen mirror FBO (384x256) for real-time wet concrete floor reflection
     private var fbo = 0
     private var fboTex = 0
     private var fboRbo = 0
-    private val fboW = 512
-    private val fboH = 384
+    private val fboW = 384
+    private val fboH = 256
 
     // Cached 3D holographic track map for Track Select mode
     private var mapTrack = -1
     private var mapTube: StaticMesh? = null
     private var mapCityVbo = 0
     private var mapCityVerts = 0
+    private var mapAccentR = 0.22f
+    private var mapAccentG = 0.30f
+    private var mapAccentB = 0.36f
 
     init {
         val beams = PartsBuilder(4096)
+        val upperBeams = PartsBuilder(1024)
         val cyan = PartsBuilder(1024)
+        val upperCyan = PartsBuilder(512)
         val red = PartsBuilder(1024)
+        val upperRed = PartsBuilder(512)
         val ice = 0x23EEFF
         val pink = 0xFF175C
 
         for (i in -4..4) {
             val x = i * 3.6f - 0.56f
             beams.box(x, 3f, -6f, 0.22f, 7f, 0.62f, 0x19202A)
-            beams.box(x, 4f, 0f, 0.32f, 0.45f, 13f, 0x343B56)
+            upperBeams.box(x, 4f, 0f, 0.32f, 0.45f, 13f, 0x343B56)
             cyan.box(x + 0.15f, 2f, -5.67f, 0.02f, 4f, 0.045f, ice)
             for (j in 0 until 5) beams.box(x, 0.35f + j * 0.76f, -5.7f, 0.29f, 0.04f, 0.25f, 0x424355)
             for (j in 0 until 4) red.box(x + 0.45f + j * 0.13f, 0.42f, -5f, 0.055f, 0.3f, 0.05f, pink, rz = -0.38f)
         }
+        // Diagonal wall trusses + cyan/pink neon bars moved to upper* so they hide cleanly in Track Select view
         for ((x, d) in listOf(-3.42f to 1f, 2.31f to -1f)) {
             for (i in 0..1) {
                 val foot = x + d * (0.4f + 0.18f * i)
                 val top = foot + d * 1.24f
-                beams.rod(foot, 0.2f, -4.29f, top, 4f, -4.29f, 0.075f, 0x12172A, 0.075f, 6)
-                (if (d > 0f) cyan else red).rod(foot, 0.2f, -4.2f, top, 4f, -4.2f, 0.02f, if (d > 0f) ice else pink, 0.02f, 6)
+                upperBeams.rod(foot, 0.2f, -4.29f, top, 4f, -4.29f, 0.075f, 0x12172A, 0.075f, 6)
+                (if (d > 0f) upperCyan else upperRed).rod(foot, 0.2f, -4.2f, top, 4f, -4.2f, 0.02f, if (d > 0f) ice else pink, 0.02f, 6)
             }
         }
         for (y in floatArrayOf(0.21f, 0.32f, 3.48f, 3.66f, 3.9f)) {
-            beams.rod(-13f, y, -5.42f, 13f, y, -5.42f, 0.054f, 0x374556, 0.054f, 8)
+            (if (y > 2f) upperBeams else beams).rod(-13f, y, -5.42f, 13f, y, -5.42f, 0.054f, 0x374556, 0.054f, 8)
         }
         for (i in 0 until 13) {
             val z = -5f + i * 0.8f
-            beams.box(0f, 4.2f, z, 24f, 0.17f, 0.29f, 0x252E40)
-            if (i % 3 == 0) cyan.box(0f, 4.09f, z, 10f, 0.05f, 0.12f, 0xBBFAFF)
+            upperBeams.box(0f, 4.2f, z, 24f, 0.17f, 0.29f, 0x252E40)
+            if (i % 3 == 0) upperCyan.box(0f, 4.09f, z, 10f, 0.05f, 0.12f, 0xBBFAFF)
         }
         for (x in floatArrayOf(-7f, -4f, 4f, 7f)) {
             beams.box(x, 1.7f, -3f, 0.95f, 5f, 0.9f, 0x202332)
@@ -118,17 +129,70 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
             beams.box(0f, -0.004f, i * 1.8f, 22f, 0.004f, 0.012f, 0x1A202D)
         }
 
-        // Side tool rack
-        val rack = PartsBuilder(512)
-        rack.box(0f, 0f, 0f, 1.3f, 1.7f, 0.13f, 0x131E34)
-        for (i in 0 until 9) rack.box(0f, i * 0.17f - 0.69f, 0.08f, 1.19f, 0.023f, 0.06f, 0x356182)
-        rack.rod(0.2f, -0.49f, 0.16f, 0.39f, 0.49f, 0.16f, 0.034f, 0xF39F28, 0.084f, 8)
-        for (i in 0 until 14) rack.torus(0.048f, 0.01f, 5, 10, 0xC8E1FA, -0.29f, 0.56f - i * 0.082f, 0.15f, ry = (i % 2).toFloat())
+        // Floor-anchored side tool rack (center sits at y=1.15f; legs extend down to y=-1.15f -> floor y=0)
+        val rack = PartsBuilder(768)
+        rack.box(0f, 0f, 0f, 1.32f, 1.66f, 0.13f, 0x131E34)
+        for (side in floatArrayOf(-0.56f, 0.56f)) {
+            rack.box(side, -0.99f, 0f, 0.09f, 0.34f, 0.11f, 0x1E273A)
+            rack.box(side, -1.135f, 0.04f, 0.24f, 0.04f, 0.36f, 0x2A354C)
+        }
+        // Bottom shelf & frame rail
+        rack.box(0f, -0.84f, 0.11f, 1.34f, 0.05f, 0.22f, 0x25324A)
+        rack.box(0f, 0.85f, 0.02f, 1.36f, 0.06f, 0.17f, 0x25324A)
+        for (i in 0 until 9) rack.box(0f, i * 0.17f - 0.69f, 0.075f, 1.19f, 0.023f, 0.04f, 0x356182)
+        // Small side wrench & hex hardware anchored tightly to left rack slats
+        for (i in 0 until 5) {
+            rack.box(-0.42f + i * 0.07f, 0.42f - i * 0.04f, 0.10f, 0.024f, 0.22f + (i % 2) * 0.06f, 0.022f, 0x8BA4BE)
+        }
+
+        // Weapon display meshes anchored directly against the rack panel via steel mounting cradles (zero floating!)
+        // 0: Armored gauntlets (拳套)
+        val fistRack = PartsBuilder(384)
+        for (dx in floatArrayOf(-0.18f, 0.18f)) {
+            fistRack.box(dx, 0.12f, 0.095f, 0.16f, 0.05f, 0.09f, 0x3E526A) // wall bracket
+            fistRack.box(dx, 0.04f, 0.135f, 0.19f, 0.22f, 0.10f, 0x2C3448) // cuff
+            fistRack.box(dx, 0.16f, 0.155f, 0.22f, 0.14f, 0.11f, 0xF39F28) // armored knuckle plate
+            for (k in -1..1) fistRack.box(dx + k * 0.055f, 0.21f, 0.185f, 0.04f, 0.06f, 0.05f, 0xCFDCEB)
+        }
+        // 1: Reinforced racing kick boots (重脚)
+        val bootRack = PartsBuilder(384)
+        for (dx in floatArrayOf(-0.21f, 0.21f)) {
+            bootRack.box(dx, -0.52f, 0.11f, 0.18f, 0.04f, 0.14f, 0x3E526A) // shelf cradle
+            bootRack.box(dx, -0.26f, 0.13f, 0.16f, 0.44f, 0.11f, 0x23293A) // shin guard body
+            bootRack.box(dx, -0.44f, 0.19f, 0.17f, 0.12f, 0.22f, 0x1A1E2B) // boot toe
+            bootRack.box(dx, -0.24f, 0.19f, 0.14f, 0.18f, 0.03f, 0xF39F28) // titanium shin slider
+        }
+        // 2: Coiled whip chain hung on twin steel pegs (铁链)
+        val chainRack = PartsBuilder(512)
+        for (px in floatArrayOf(-0.24f, 0.24f)) {
+            chainRack.rod(px, 0.36f, 0.065f, px, 0.36f, 0.19f, 0.025f, 0x567391, 0.025f, 6)
+        }
+        for (i in 0 until 13) {
+            val t = i / 12f
+            val cx = -0.24f + t * 0.48f
+            val cy = 0.34f - sin(t * PI.toFloat()) * 0.56f
+            chainRack.torus(0.052f, 0.014f, 5, 10, 0xC8E1FA, cx, cy, 0.13f, ry = if (i % 2 == 0) 0f else 1.2f)
+        }
+        for (i in 0 until 7) {
+            chainRack.torus(0.050f, 0.014f, 5, 10, 0x9BB8D6, 0.24f, 0.28f - i * 0.088f, 0.125f, ry = if (i % 2 == 0) 0.3f else 1.4f)
+        }
+        // 3: Racing bat seated firmly in upper & lower steel wall cradles (球棒)
+        val batRack = PartsBuilder(384)
+        // Upper and lower steel mounting brackets connecting rack face (z=0.065) to bat (z=0.125)
+        batRack.box(0.14f, -0.34f, 0.105f, 0.14f, 0.05f, 0.095f, 0x587796)
+        batRack.box(0.29f, 0.34f, 0.105f, 0.18f, 0.05f, 0.095f, 0x587796)
+        batRack.rod(0.09f, -0.52f, 0.125f, 0.33f, 0.52f, 0.125f, 0.028f, 0xF39F28, 0.072f, 10)
+        batRack.rod(0.09f, -0.52f, 0.125f, 0.15f, -0.26f, 0.125f, 0.032f, 0x202636, 0.030f, 8) // grip tape
+        batRack.oval(0.085f, -0.54f, 0.125f, 0.045f, 0.03f, 0.045f, 0xD2DDE8) // pommel cap
 
         beamsMesh = beams.build()
+        upperBeamsMesh = upperBeams.build()
         cyanMesh = cyan.build()
+        upperCyanMesh = upperCyan.build()
         redMesh = red.build()
+        upperRedMesh = upperRed.build()
         rackMesh = rack.build()
+        rackWeapons = arrayOf(fistRack.build(), bootRack.build(), chainRack.build(), batRack.build())
 
         val fvd = VertexData(6)
         fvd.vertex(-20f, -0.007f, -20f, 0f, 1f, 0f, 0f, 0f, 0xFFFFFF)
@@ -141,11 +205,11 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
         unitQuad = StaticMesh(buildPlaneQuad(1f, 1f).toBuffer(), 6)
 
         signTex = uploadTexture(garageSignBitmap(), mipmap = true)
-        harbourTex = uploadTexture(loadAssetBitmap(assets, "harbour") ?: createSolidBitmap(0xFF0E1B3A.toInt()), mipmap = true)
-        concreteTex = uploadTexture(loadAssetBitmap(assets, "concrete") ?: createSolidBitmap(0xFF555566.toInt()), repeatX = true, repeatY = true)
-        concreteNormTex = uploadTexture(loadAssetBitmap(assets, "concrete-normal") ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true)
-        washTex = uploadTexture(radialGlowBitmap(0xFFFFFF, 128, 0.9f, 0.25f), mipmap = false)
-        shadowTex = uploadTexture(radialGlowBitmap(0x000000, 128, 0.96f, 0.35f), mipmap = false)
+        harbourTex = uploadTexture(loadAssetBitmap(assets, "harbour", maxDim = 1024, rgb565 = true) ?: createSolidBitmap(0xFF0E1B3A.toInt()), mipmap = true, rgb565 = true)
+        concreteTex = uploadTexture(loadAssetBitmap(assets, "concrete", maxDim = 512, rgb565 = true) ?: createSolidBitmap(0xFF555566.toInt()), repeatX = true, repeatY = true, rgb565 = true)
+        concreteNormTex = uploadTexture(loadAssetBitmap(assets, "concrete-normal", maxDim = 512) ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true)
+        washTex = uploadTexture(radialGlowBitmap(0xFFFFFF, 64, 0.9f, 0.25f), mipmap = false)
+        shadowTex = uploadTexture(radialGlowBitmap(0x000000, 64, 0.96f, 0.35f), mipmap = false)
 
         // Window rain streaks behind glass
         val rng = SeededRng(331)
@@ -216,26 +280,207 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
                 (b[0] - cx) * sc, (b[1] - cy) * sc, (b[2] - cz) * sc, 0.018f, 0x35F4FF, 0.018f, 5)
         }
         mapTube = tube.build()
-        val rng = SeededRng(211 + trackId * 17)
-        val lines = ArrayList<FloatArray>(90 * 24)
-        repeat(90) {
-            val h = rng.next() * 0.34f
-            val bx = rng.range(-0.95f, 0.95f); val bz = rng.range(-0.95f, 0.95f)
-            val hw = 0.025f; val y0 = -0.18f; val y1 = y0 + h
-            fun e(ax: Float, ay: Float, az: Float, cx2: Float, cy2: Float, cz2: Float) {
-                lines.add(floatArrayOf(ax, ay, az)); lines.add(floatArrayOf(cx2, cy2, cz2))
+        val lines = ArrayList<FloatArray>(1024)
+        fun e(ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float) {
+            lines.add(floatArrayOf(ax, ay, az)); lines.add(floatArrayOf(bx, by, bz))
+        }
+        fun wireBox(cx0: Float, y0: Float, cz0: Float, hw: Float, h: Float, hd: Float = hw) {
+            val y1 = y0 + h
+            e(cx0 - hw, y0, cz0 - hd, cx0 + hw, y0, cz0 - hd)
+            e(cx0 + hw, y0, cz0 - hd, cx0 + hw, y0, cz0 + hd)
+            e(cx0 + hw, y0, cz0 + hd, cx0 - hw, y0, cz0 + hd)
+            e(cx0 - hw, y0, cz0 + hd, cx0 - hw, y0, cz0 - hd)
+            e(cx0 - hw, y1, cz0 - hd, cx0 + hw, y1, cz0 - hd)
+            e(cx0 + hw, y1, cz0 - hd, cx0 + hw, y1, cz0 + hd)
+            e(cx0 + hw, y1, cz0 + hd, cx0 - hw, y1, cz0 + hd)
+            e(cx0 - hw, y1, cz0 + hd, cx0 - hw, y1, cz0 - hd)
+            e(cx0 - hw, y0, cz0 - hd, cx0 - hw, y1, cz0 - hd)
+            e(cx0 + hw, y0, cz0 - hd, cx0 + hw, y1, cz0 - hd)
+            e(cx0 + hw, y0, cz0 + hd, cx0 + hw, y1, cz0 + hd)
+            e(cx0 - hw, y0, cz0 + hd, cx0 - hw, y1, cz0 + hd)
+        }
+        fun wireRing(cx0: Float, y0: Float, cz0: Float, r: Float, segs: Int, tiltX: Float = 0f, tiltZ: Float = 0f) {
+            val ctX = cos(tiltX); val stX = sin(tiltX)
+            val ctZ = cos(tiltZ); val stZ = sin(tiltZ)
+            fun pt(a: Float): FloatArray {
+                val lx = cos(a) * r; val lz = sin(a) * r
+                val y1 = -lz * stX; val z1 = lz * ctX
+                val x2 = lx * ctZ - y1 * stZ; val y2 = lx * stZ + y1 * ctZ
+                return floatArrayOf(cx0 + x2, y0 + y2, cz0 + z1)
             }
-            e(bx - hw, y0, bz - hw, bx + hw, y0, bz - hw); e(bx + hw, y0, bz - hw, bx + hw, y0, bz + hw)
-            e(bx + hw, y0, bz + hw, bx - hw, y0, bz + hw); e(bx - hw, y0, bz + hw, bx - hw, y0, bz - hw)
-            e(bx - hw, y1, bz - hw, bx + hw, y1, bz - hw); e(bx + hw, y1, bz - hw, bx + hw, y1, bz + hw)
-            e(bx + hw, y1, bz + hw, bx - hw, y1, bz + hw); e(bx - hw, y1, bz + hw, bx - hw, y1, bz - hw)
-            e(bx - hw, y0, bz - hw, bx - hw, y1, bz - hw); e(bx + hw, y0, bz - hw, bx + hw, y1, bz - hw)
-            e(bx + hw, y0, bz + hw, bx + hw, y1, bz + hw); e(bx - hw, y0, bz + hw, bx - hw, y1, bz + hw)
+            for (i in 0 until segs) {
+                val a = pt(i * TAU / segs); val b = pt((i + 1) * TAU / segs)
+                e(a[0], a[1], a[2], b[0], b[1], b[2])
+            }
+        }
+        fun wireCone(cx0: Float, y0: Float, cz0: Float, rBot: Float, rTop: Float, h: Float, segs: Int, rings: Int = 3) {
+            for (k in 0..rings) {
+                val t = k.toFloat() / rings
+                wireRing(cx0, y0 + h * t, cz0, rBot + (rTop - rBot) * t, segs)
+            }
+            for (i in 0 until segs) {
+                val a = i * TAU / segs
+                e(cx0 + cos(a) * rBot, y0, cz0 + sin(a) * rBot, cx0 + cos(a) * rTop, y0 + h, cz0 + sin(a) * rTop)
+            }
+        }
+
+        val yBase = -0.22f
+        val rng = SeededRng(211 + trackId * 17)
+        when (trackId) {
+            0 -> {
+                // Pacific Coast: layered coastal cliff terrace ridges + ocean wave contours
+                mapAccentR = 0.38f; mapAccentG = 0.24f; mapAccentB = 0.20f
+                for (row in 0..3) {
+                    val rz = -0.82f + row * 0.24f
+                    var prevX = -1.0f; var prevY = yBase
+                    for (i in 0..14) {
+                        val px = -1.0f + i * 2f / 14f
+                        val py = yBase + (0.06f + 0.22f * sin(i * 0.55f + row * 0.9f).pow(2) + row * 0.045f) * (1f - abs(px) * 0.5f)
+                        if (i > 0) {
+                            e(prevX, prevY, rz, px, py, rz)
+                            e(px, yBase, rz, px, py, rz)
+                        }
+                        prevX = px; prevY = py
+                    }
+                }
+                for (w in 0..4) {
+                    val wz = 0.16f + w * 0.18f
+                    for (i in 0..11) {
+                        val x0 = -0.95f + i * 1.9f / 12f
+                        val x1 = -0.95f + (i + 1) * 1.9f / 12f
+                        e(x0, yBase + 0.02f * sin(i * 1.1f + w), wz, x1, yBase + 0.02f * sin((i + 1) * 1.1f + w), wz)
+                    }
+                }
+            }
+            1 -> {
+                // Neo-Kowloon: dense stepped skyline towers + rooftop antennas
+                mapAccentR = 0.34f; mapAccentG = 0.16f; mapAccentB = 0.32f
+                repeat(46) {
+                    val h = 0.08f + rng.next().pow(1.4f) * 0.38f
+                    val bx = rng.range(-0.92f, 0.92f); val bz = rng.range(-0.92f, 0.92f)
+                    val hw = rng.range(0.03f, 0.065f)
+                    wireBox(bx, yBase, bz, hw, h, hw)
+                    if (rng.next() > 0.6f) e(bx, yBase + h, bz, bx, yBase + h + 0.09f, bz)
+                }
+            }
+            2 -> {
+                // Orbital Spire: concentric orbital station rings + tilted equatorial ring + tapered central spire
+                mapAccentR = 0.14f; mapAccentG = 0.34f; mapAccentB = 0.44f
+                wireRing(0f, yBase + 0.05f, 0f, 0.88f, 36)
+                wireRing(0f, yBase + 0.16f, 0f, 0.56f, 32)
+                wireRing(0f, yBase + 0.24f, 0f, 0.72f, 36, tiltX = 0.34f, tiltZ = 0.18f)
+                wireRing(0f, yBase + 0.24f, 0f, 0.68f, 32, tiltX = -0.28f, tiltZ = -0.14f)
+                wireCone(0f, yBase - 0.08f, 0f, 0.14f, 0.02f, 0.68f, 8, rings = 5)
+            }
+            3 -> {
+                // Mount Fuji: iconic sweeping symmetrical volcanic cone with snow-cap elevation rings + Torii gate
+                mapAccentR = 0.40f; mapAccentG = 0.24f; mapAccentB = 0.32f
+                val fSteps = 6; val segs = 20
+                for (k in 0..fSteps) {
+                    val t = k.toFloat() / fSteps
+                    val r = 0.86f * (1f - t).pow(1.45f) + 0.12f * t
+                    wireRing(0f, yBase + t * 0.56f, -0.05f, r, segs)
+                }
+                for (i in 0 until segs) {
+                    val a = i * TAU / segs
+                    var pr = 0.86f; var py = yBase
+                    for (k in 1..fSteps) {
+                        val t = k.toFloat() / fSteps
+                        val nr = 0.86f * (1f - t).pow(1.45f) + 0.12f * t
+                        val ny = yBase + t * 0.56f
+                        e(cos(a) * pr, py, -0.05f + sin(a) * pr, cos(a) * nr, ny, -0.05f + sin(a) * nr)
+                        pr = nr; py = ny
+                    }
+                }
+                // Miniature Torii gate silhouette in foreground
+                val tz = 0.78f
+                e(-0.18f, yBase, tz, -0.15f, yBase + 0.24f, tz)
+                e(0.18f, yBase, tz, 0.15f, yBase + 0.24f, tz)
+                e(-0.26f, yBase + 0.24f, tz, 0.26f, yBase + 0.24f, tz)
+                e(-0.22f, yBase + 0.18f, tz, 0.22f, yBase + 0.18f, tz)
+                e(0f, yBase + 0.18f, tz, 0f, yBase + 0.24f, tz)
+            }
+            4 -> {
+                // Li River: dramatic Guilin karst pinnacle spires + winding river contour
+                mapAccentR = 0.16f; mapAccentG = 0.36f; mapAccentB = 0.30f
+                val peaks = arrayOf(
+                    floatArrayOf(-0.62f, -0.35f, 0.19f, 0.48f),
+                    floatArrayOf(-0.28f, -0.52f, 0.22f, 0.56f),
+                    floatArrayOf(0.18f, -0.44f, 0.17f, 0.44f),
+                    floatArrayOf(0.56f, -0.25f, 0.21f, 0.52f),
+                    floatArrayOf(-0.55f, 0.32f, 0.16f, 0.36f),
+                    floatArrayOf(0.46f, 0.40f, 0.18f, 0.40f),
+                    floatArrayOf(-0.08f, 0.50f, 0.14f, 0.30f),
+                )
+                for (pk in peaks) {
+                    wireCone(pk[0], yBase, pk[1], pk[2], pk[2] * 0.24f, pk[3], 8, rings = 3)
+                }
+                for (i in 0 until 16) {
+                    val x0 = -0.92f + i * 1.84f / 16f
+                    val x1 = -0.92f + (i + 1) * 1.84f / 16f
+                    val z0 = 0.24f * sin(x0 * 3.1f)
+                    val z1 = 0.24f * sin(x1 * 3.1f)
+                    e(x0, yBase + 0.01f, z0, x1, yBase + 0.01f, z1)
+                    e(x0, yBase + 0.01f, z0 + 0.12f, x1, yBase + 0.01f, z1 + 0.12f)
+                }
+            }
+            5 -> {
+                // The Bund: Oriental Pearl TV Tower silhouette + flanking Lujiazui skyline towers
+                mapAccentR = 0.36f; mapAccentG = 0.18f; mapAccentB = 0.38f
+                val px = 0f; val pz = 0f
+                // Tripod base legs
+                for (i in 0..2) {
+                    val a = i * TAU / 3f
+                    e(px + cos(a) * 0.24f, yBase, pz + sin(a) * 0.24f, px + cos(a) * 0.06f, yBase + 0.26f, pz + sin(a) * 0.06f)
+                }
+                // Central shaft + spire needle
+                e(px, yBase, pz, px, yBase + 0.72f, pz)
+                // Lower, upper & top pearl spheres (intersecting rings)
+                for ((sy, sr) in listOf(0.18f to 0.105f, 0.44f to 0.075f, 0.58f to 0.038f)) {
+                    wireRing(px, yBase + sy, pz, sr, 14)
+                    wireRing(px, yBase + sy, pz, sr, 12, tiltX = 1.57f)
+                    wireRing(px, yBase + sy, pz, sr, 12, tiltZ = 1.57f)
+                }
+                // Flanking Bund/Lujiazui towers
+                wireBox(-0.48f, yBase, -0.22f, 0.08f, 0.42f, 0.08f)
+                wireBox(0.50f, yBase, -0.18f, 0.09f, 0.48f, 0.09f)
+                wireBox(0.32f, yBase, 0.34f, 0.07f, 0.28f, 0.07f)
+                wireBox(-0.40f, yBase, 0.36f, 0.07f, 0.24f, 0.07f)
+            }
+            else -> {
+                // Brooklyn Bridge: twin Gothic arched towers + parabolic suspension cables + vertical suspenders
+                mapAccentR = 0.40f; mapAccentG = 0.28f; mapAccentB = 0.16f
+                for (tx in floatArrayOf(-0.48f, 0.48f)) {
+                    for (side in floatArrayOf(-0.14f, 0.14f)) {
+                        wireBox(tx, yBase, side, 0.045f, 0.52f, 0.04f)
+                    }
+                    // Crossbeams and Gothic arch outline
+                    e(tx, yBase + 0.52f, -0.18f, tx, yBase + 0.52f, 0.18f)
+                    e(tx, yBase + 0.26f, -0.18f, tx, yBase + 0.26f, 0.18f)
+                    e(tx, yBase + 0.44f, -0.10f, tx, yBase + 0.50f, -0.04f)
+                    e(tx, yBase + 0.44f, 0.10f, tx, yBase + 0.50f, 0.04f)
+                }
+                // Parabolic main suspension cables + deck + vertical suspenders
+                for (side in floatArrayOf(-0.14f, 0.14f)) {
+                    e(-1.02f, yBase + 0.08f, side, 1.02f, yBase + 0.08f, side)
+                    for (i in 0 until 24) {
+                        val x0 = -1.02f + i * 2.04f / 24f
+                        val x1 = -1.02f + (i + 1) * 2.04f / 24f
+                        fun cy(x: Float) = when {
+                            x < -0.48f -> yBase + 0.08f + ((x + 1.02f) / 0.54f) * 0.44f
+                            x > 0.48f -> yBase + 0.08f + ((1.02f - x) / 0.54f) * 0.44f
+                            else -> yBase + 0.12f + (x / 0.48f).pow(2) * 0.40f
+                        }
+                        e(x0, cy(x0), side, x1, cy(x1), side)
+                        if (i % 2 == 0) e(x0, yBase + 0.08f, side, x0, cy(x0), side)
+                    }
+                }
+            }
         }
         mapCityVerts = lines.size
         val lb = floatBuf(lines.size * VERTS_STRIDE_FLOATS)
         for (p in lines) {
-            lb.put(p[0]).put(p[1]).put(p[2]).put(0f).put(1f).put(0f).put(0.5f).put(0.5f).put(0.14f).put(0.93f).put(1f)
+            lb.put(p[0]).put(p[1]).put(p[2]).put(0f).put(1f).put(0f).put(0.5f).put(0.5f).put(0.90f).put(0.95f).put(1f)
         }
         lb.flip()
         mapCityVbo = IntArray(1).also {
@@ -284,6 +529,7 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
         mirror: Boolean,
         curVp: FloatArray,
         eyeX: Float, eyeY: Float, eyeZ: Float,
+        selectedWeapon: Int = 0,
     ) {
         val unlit = shaders.unlit
         unlit.use()
@@ -320,10 +566,15 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
         glUniform1f(shaders.lit.u("uAlphaTest"), 0f)
         glUniform4f(shaders.lit.u("uMat"), 0.4f, 0.55f, 0.1f, 0f)
         beamsMesh.drawSingle(idMat)
-        if (detail) {
+        if (!showTracks) {
+            upperBeamsMesh.drawSingle(idMat)
+        }
+        if (detail && !showTracks) {
             Matrix.setIdentityM(tmpMat, 0)
             Matrix.translateM(tmpMat, 0, -2.3f, 1.15f, -2.9f)
             rackMesh.drawSingle(tmpMat)
+            val wi = selectedWeapon.coerceIn(0, rackWeapons.lastIndex)
+            rackWeapons[wi].drawSingle(tmpMat)
         }
 
         // Emissive neon strips
@@ -334,6 +585,10 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
         glUniform4f(unlit.u("uFog"), 0.035f, 0.06f, 0.15f, 0.048f)
         cyanMesh.drawSingle(idMat)
         redMesh.drawSingle(idMat)
+        if (!showTracks) {
+            upperCyanMesh.drawSingle(idMat)
+            upperRedMesh.drawSingle(idMat)
+        }
 
         // Animated rain outside window
         if (!mirror) {
@@ -398,7 +653,7 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
             val mt = mapTube
             if (mt != null && mapCityVbo != 0) {
                 Matrix.setIdentityM(tmpMat, 0)
-                Matrix.translateM(tmpMat, 0, 0f, 0.8f, 0f)
+                Matrix.translateM(tmpMat, 0, 0f, 0.92f, 0f)
                 Matrix.rotateM(tmpMat, 0, time * 12f, 0f, 1f, 0f)
                 unlit.use()
                 glUniformMatrix4fv(unlit.u("uVP"), 1, false, curVp, 0)
@@ -410,7 +665,7 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
                 glEnable(GL_BLEND)
                 glBlendFunc(GL_ONE, GL_ONE)
                 glDepthMask(false)
-                glUniform3f(unlit.u("uGain"), 0.22f, 0.28f, 0.32f)
+                glUniform3f(unlit.u("uGain"), mapAccentR, mapAccentG, mapAccentB)
                 glBindBuffer(GL_ARRAY_BUFFER, mapCityVbo)
                 glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, false, VERTS_STRIDE_BYTES, 0)
                 glEnableVertexAttribArray(1); glVertexAttribPointer(1, 3, GL_FLOAT, false, VERTS_STRIDE_BYTES, 12)
@@ -444,6 +699,7 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
         vpH: Int,
         dt: Float,
         time: Float,
+        selectedWeapon: Int = 0,
     ) {
         if (showTracks && road != null) ensureHoloMap(trackId, road)
         val portrait = aspect <= 1f
@@ -470,7 +726,7 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
             Matrix.setLookAtM(view, 0, 0f, -smoothCamY, smoothCamZ, 0f, -0.69f, 0f, 0f, 1f, 0f)
             Matrix.multiplyMM(mirrorVp, 0, proj, 0, view, 0)
             glDisable(GL_CULL_FACE)
-            drawInterior(shaders, bike, angle, time, neonHex, showTracks, detail, true, mirrorVp, 0f, -smoothCamY, smoothCamZ)
+            drawInterior(shaders, bike, angle, time, neonHex, showTracks, detail, true, mirrorVp, 0f, -smoothCamY, smoothCamZ, selectedWeapon)
             glBindFramebuffer(GL_FRAMEBUFFER, 0)
         }
 
@@ -497,11 +753,15 @@ internal class GarageScene(assets: AssetManager, private val whiteTex: Int, priv
         glActiveTexture(GL_TEXTURE0)
 
         glDisable(GL_CULL_FACE)
-        drawInterior(shaders, bike, angle, time, neonHex, showTracks, detail, false, vp, 0f, smoothCamY, smoothCamZ)
+        drawInterior(shaders, bike, angle, time, neonHex, showTracks, detail, false, vp, 0f, smoothCamY, smoothCamZ, selectedWeapon)
     }
 
     fun dispose() {
-        beamsMesh.dispose(); cyanMesh.dispose(); redMesh.dispose(); rackMesh.dispose()
+        beamsMesh.dispose(); upperBeamsMesh.dispose()
+        cyanMesh.dispose(); upperCyanMesh.dispose()
+        redMesh.dispose(); upperRedMesh.dispose()
+        rackMesh.dispose()
+        rackWeapons.forEach { it.dispose() }
         floorQuad.dispose(); unitQuad.dispose()
         mapTube?.dispose()
         if (mapCityVbo != 0) glDeleteBuffers(1, intArrayOf(mapCityVbo), 0)
@@ -587,19 +847,19 @@ internal class TrackScene(
 
     init {
         val rng = SeededRng(433)
-        roadAlbedoTex = uploadTexture(loadAssetBitmap(assets, "asphalt") ?: createSolidBitmap(0xFF343440.toInt()), repeatX = true, repeatY = true)
-        roadNormTex = uploadTexture(loadAssetBitmap(assets, "asphalt-normal") ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true)
+        roadAlbedoTex = uploadTexture(loadAssetBitmap(assets, "asphalt", maxDim = 512, rgb565 = true) ?: createSolidBitmap(0xFF343440.toInt()), repeatX = true, repeatY = true, rgb565 = true)
+        roadNormTex = uploadTexture(loadAssetBitmap(assets, "asphalt-normal", maxDim = 512) ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true)
         roadMaskTex = uploadTexture(roadMaskBitmap(), repeatX = false, repeatY = true)
         skyTex = when (trackId) {
-            0 -> uploadTexture(loadAssetBitmap(assets, "sunset") ?: createSolidBitmap(0xFF662A44.toInt()), repeatX = true, repeatY = false, mipmap = false)
-            in 3..6 -> uploadTexture(loadAssetBitmap(assets, "worlds") ?: createSolidBitmap(0xFF608095.toInt()), mipmap = false)
-            2 -> uploadTexture(loadAssetBitmap(assets, "moon") ?: createSolidBitmap(0xFF8899BB.toInt()), repeatX = true, repeatY = false, mipmap = true)
+            0 -> uploadTexture(loadAssetBitmap(assets, "sunset", maxDim = 1024, rgb565 = true) ?: createSolidBitmap(0xFF662A44.toInt()), repeatX = true, repeatY = false, mipmap = false, rgb565 = true)
+            in 3..6 -> uploadTexture(loadAssetBitmap(assets, "worlds", maxDim = 1280, rgb565 = true) ?: createSolidBitmap(0xFF608095.toInt()), mipmap = false, rgb565 = true)
+            2 -> uploadTexture(loadAssetBitmap(assets, "moon", maxDim = 512, rgb565 = true) ?: createSolidBitmap(0xFF8899BB.toInt()), repeatX = true, repeatY = false, mipmap = true, rgb565 = true)
             else -> whiteTex
         }
-        blossomTex = if (trackId == 3) uploadTexture(blossomBitmap()) else whiteTex
-        cliffTex = if (trackId == 0 || trackId == 4) uploadTexture(loadAssetBitmap(assets, "cliff") ?: createSolidBitmap(0xFF556088.toInt()), repeatX = true, repeatY = true) else whiteTex
-        cliffNormTex = if (trackId == 0) uploadTexture(loadAssetBitmap(assets, "cliff-normal") ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true) else whiteTex
-        facadeTex = if (trackId != 0) uploadTexture(loadAssetBitmap(assets, "facades") ?: createSolidBitmap(0xFF202A45.toInt()), repeatX = false, repeatY = true) else whiteTex
+        blossomTex = whiteTex
+        cliffTex = if (trackId == 0 || trackId == 4) uploadTexture(loadAssetBitmap(assets, "cliff", maxDim = 512, rgb565 = true) ?: createSolidBitmap(0xFF556088.toInt()), repeatX = true, repeatY = true, rgb565 = true) else whiteTex
+        cliffNormTex = if (trackId == 0) uploadTexture(loadAssetBitmap(assets, "cliff-normal", maxDim = 512) ?: createSolidBitmap(0xFF8080FF.toInt()), repeatX = true, repeatY = true) else whiteTex
+        facadeTex = if (trackId != 0) uploadTexture(loadAssetBitmap(assets, "facades", maxDim = 512, rgb565 = true) ?: createSolidBitmap(0xFF202A45.toInt()), repeatX = false, repeatY = true, rgb565 = true) else whiteTex
         sponsorTex = uploadTexture(sponsorBitmap(trackId), mipmap = true)
         finishBannerTex = uploadTexture(finishBannerBitmap(), mipmap = true)
         finishStripeTex = uploadTexture(finishStripeBitmap(), mipmap = true)
@@ -951,37 +1211,40 @@ internal class TrackScene(
                     anchors.add(s to matrix(s, 0f))
                 }
                 batch(gate, anchors)
-                val petals = PartsBuilder()
-                val cherry = PartsBuilder()
-                    .oval(0f, -8f, 0f, 6f, 8f, 10f, 0x534653)
-                    .rod(0f, -2f, 0f, 0f, 4f, 0f, .54f, 0x4D253A, .24f)
-                for (j in 0..7) {
-                    val x = 2.5f * sin(j*2.4f)
-                    val z = 2.5f * cos(j*2.4f)
-                    val y = 5f + rng.next() * 2f
-                    cherry.rod(0f, 2.6f, 0f, x, y, z, .18f, 0x432537, .1f, 5)
-                    for (k in 0..2) {
-                        val angle = j * 2.4f + k * 1.047f
-                        val u = 2.7f * cos(angle)
-                        val v = 2.7f * sin(angle)
-                        val h = y + k * .48f
-                        petals.v.quadFlat(
-                            x-u, h-2f, z-v, 0f, 1f, x+u, h-2f, z+v, 1f, 1f,
-                            x+u, h+2f, z+v, 1f, 0f, x-u, h+2f, z-v, 0f, 0f,
-                            when (k) { 0 -> 0xC67891; 1 -> 0xFFD4DA; else -> 0xFFFFFF }
-                        )
-                    }
+                // Sculpted volumetric sakura cherry trees: soft multi-lobed blossom domes (zero flat X-cards!)
+                val cherry = PartsBuilder(2048)
+                    .oval(0f, -9.2f, 0f, 5.5f, 7.6f, 8.2f, 0x433B4B)
+                    .rod(0f, -2.2f, 0f, 0.1f, 4.5f, 0f, 0.50f, 0x4A2B38, 0.24f, 6)
+                val blossoms = PartsBuilder(3072)
+                for (j in 0..6) {
+                    val a = j * 2.39996f
+                    val dist = 1.85f + (j % 3) * 0.65f
+                    val bx = dist * sin(a)
+                    val bz = dist * cos(a)
+                    val by = 5.4f + (j % 3) * 0.65f
+                    cherry.rod(0f, 3.0f, 0f, bx, by, bz, 0.17f, 0x422533, 0.09f, 5)
+                    // Soft underside shadow puff + main sakura pink dome + warm blush highlight crown (no pure white!)
+                    val rx = 1.65f + (j % 2) * 0.42f
+                    val ry = 0.92f + (j % 3) * 0.18f
+                    val rz = 1.62f + ((j + 1) % 2) * 0.45f
+                    blossoms.dodeca(bx, by - 0.12f, bz, rx * 0.95f, ry * 0.78f, rz * 0.95f, 0xC67B96)
+                    blossoms.oval(bx * 0.96f, by + 0.34f, bz * 0.96f, rx * 0.92f, ry * 0.95f, rz * 0.88f, if (j % 2 == 0) 0xE7A1B8 else 0xF0B2C5)
+                    blossoms.dodeca(bx * 0.84f + 0.25f, by + 0.74f, bz * 0.84f - 0.2f, rx * 0.56f, ry * 0.62f, rz * 0.56f, 0xF7CDD9)
                 }
-                for (m in 12 until road.length.toInt() step 12) {
+                // Central crown cap so canopy silhouette reads full and lush above the guardrail
+                blossoms.oval(0f, 7.1f, 0f, 2.35f, 1.32f, 2.25f, 0xF3BFD0)
+                blossoms.dodeca(0.3f, 7.65f, -0.2f, 1.45f, 0.9f, 1.4f, 0xFAD8E2)
+                for (m in 12 until road.length.toInt() step 14) {
                     val side = if (rng.next() > .5f) 1f else -1f
                     if (sin(m*.009f) * side < -.63f) continue
-                    val mat = matrix(m.toFloat(), 13.5f * side)
-                    val scale = .76f + rng.next() * .55f
+                    val mat = matrix(m.toFloat(), 15.6f * side)
+                    val scale = .80f + rng.next() * .48f
+                    Matrix.rotateM(mat, 0, rng.next() * 360f, 0f, 1f, 0f)
                     Matrix.scaleM(mat, 0, scale, scale, scale)
                     scenery.add(m.toFloat() to mat)
                 }
                 batch(cherry, scenery)
-                batch(petals, scenery, 5)
+                sceneryBatches.add(SceneryBatch(blossoms.build(), 0, scenery, InstanceList(scenery.size), rough = 0.94f, metal = 0.0f))
             }
             4 -> {
                 val post = PartsBuilder().rod(0f, -2f, 0f, 0f, 5.6f, 0f, .12f, 0x29192C)
@@ -1273,12 +1536,13 @@ internal class TrackScene(
                 val row = y.toInt() - j
                 if (col !in 0..31 || row !in 0..127) continue
                 val idx = 4 * (row * 32 + col)
-                val r = (185f * exp(-k * k * 0.38f - j * 0.22f)).toInt().coerceIn(0, 255)
+                val r = (155f * exp(-k * k * 0.42f - j * 0.28f)).toInt().coerceIn(0, 255)
                 val prevR = lightPixels[idx].toInt() and 255
                 if (r > prevR) lightPixels[idx] = r.toByte()
-                if (j < 6) {
-                    val g = (115f * exp(-k * k * 0.8f - (j - 2f) * (j - 2f) * 0.4f)).toInt().coerceIn(0, 255)
-                    lightPixels[idx + 1] = g.toByte()
+                if (j < 7) {
+                    val g = (165f * exp(-k * k * 0.65f - (j - 1.5f) * (j - 1.5f) * 0.36f)).toInt().coerceIn(0, 255)
+                    val prevG = lightPixels[idx + 1].toInt() and 255
+                    if (g > prevG) lightPixels[idx + 1] = g.toByte()
                 }
                 val b = if (boost) r else 10
                 val prevB = lightPixels[idx + 2].toInt() and 255
