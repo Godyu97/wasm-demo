@@ -143,6 +143,13 @@ const STEP: usize = 96;
 
 // x y z, unit horizontal tangent x z, pitch, signed curvature
 pub type Point = [f32; 7];
+
+// Deterministic road banking (camber) shared across physics and rendering.
+pub fn bank_angle(track_id: u8, curve: f32) -> f32 {
+    let gain = [16., 12., 20., 15., 14., 13., 11.][track_id.min(6) as usize];
+    (-curve * gain).clamp(-0.22, 0.22)
+}
+
 pub struct Track {
     pub id: u8,
     pub width: f32,

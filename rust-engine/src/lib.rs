@@ -9,6 +9,7 @@ use challenge::{Challenge, GATES, RADIUS};
 use combat::*;
 use items::*;
 use physics::{Bike, Input};
+pub use track::bank_angle;
 use track::Track;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -208,6 +209,7 @@ impl Race {
         if self.standing {
             for b in &mut self.bikes {
                 b.speed = 0.;
+                b.sync_gear();
             }
         }
         self.laps.fill(0.);

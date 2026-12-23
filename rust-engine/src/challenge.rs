@@ -135,13 +135,14 @@ impl Race {
         let inside = p.x * sign;
         if (0.7..self.track.width - 1.).contains(&inside)
             && -p.lean * sign > 0.21
-            && (0.72..=1.12).contains(&(p.speed / target))
+            && (0.72..=1.24).contains(&(p.speed / target))
             && p.stun == 0.
             && p.slide == 0.
             && p.crash == 0.
             && p.height == 0.
         {
-            p.nitro = (p.nitro + 12.).min(100.);
+            p.nitro = (p.nitro + 16.).min(100.);
+            p.turbo = p.turbo.max(0.38);
             self.challenge.clean += 1;
             p.events |= APEX;
         }
@@ -150,14 +151,14 @@ impl Race {
     fn drift_boost(&mut self) {
         let c = &mut self.challenge;
         let p = &mut self.bikes[0];
-        if p.crash > 0. {
+        if p.crash > 0. || p.slide > 0. || p.events & WALL != 0 {
             c.drift_charge = 0.;
             return;
         }
-        if p.slip > 0.34 && p.speed > 26. && p.stun == 0. && p.height == 0. {
-            let rate = 0.45 + (p.slip - 0.34).clamp(0., 0.48);
+        if p.drifting && p.slip > 0.34 && p.speed > 24. && p.stun == 0. && p.height == 0. {
+            let rate = 0.48 + (p.slip - 0.34).clamp(0., 0.52);
             c.drift_charge = (c.drift_charge + DT * rate).min(1.);
-        } else if p.slip < 0.22 && c.drift_charge >= 0.35 && p.stun == 0. && p.height == 0. {
+        } else if !p.drifting && c.drift_charge >= 0.35 && p.stun == 0. && p.height == 0. {
             let (nitro_bonus, turbo_dur) = if c.drift_charge >= 0.92 {
                 (26., 1.10)
             } else if c.drift_charge >= 0.65 {
@@ -170,7 +171,7 @@ impl Race {
             c.drift_boosts += 1;
             c.drift_charge = 0.;
             p.events |= DRIFT_BOOST;
-        } else {
+        } else if !p.drifting {
             c.drift_charge = (c.drift_charge - DT * 0.32).max(0.);
         }
     }

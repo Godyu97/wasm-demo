@@ -1,10 +1,18 @@
-use crate::{DT, combat::*, track::Track};
+use crate::{
+    DT,
+    combat::*,
+    track::{Track, bank_angle},
+};
+
+const GEAR_SPAN: f32 = 13.7;
+const GEAR_TORQUE: [f32; 6] = [1.26, 1.16, 1.08, 1.02, 0.96, 0.94];
 
 #[derive(Clone, Copy, Default)]
 pub struct Bike {
     pub tune: u8,
     pub height: f32,
     vy: f32,
+    pub air_peak: f32,
     pub s: f32,
     pub x: f32,
     pub speed: f32,
@@ -12,9 +20,15 @@ pub struct Bike {
     pub lean: f32,
     pub roll_rate: f32,
     pub pitch: f32,
+    pub pitch_vel: f32,
     pub steer: f32,
     pressure: f32,
     pub slip: f32,
+    pub drifting: bool,
+    pub drift_dir: f32,
+    drift_counter: f32,
+    pub gear: u8,
+    shift_cut: f32,
     pub yaw: f32,
     pub hp: f32,
     pub stamina: f32,
@@ -51,6 +65,10 @@ impl Bike {
         [26., 32., 23.][self.tune as usize]
     }
 
+    pub(crate) fn sync_gear(&mut self) {
+        self.gear = (1 + (self.speed / GEAR_SPAN) as u8).clamp(1, 6);
+    }
+
     pub fn grid(i: usize) -> Self {
         let (x, s) = [
             (0., 0.),
@@ -62,7 +80,7 @@ impl Bike {
             (0.4, 32.),
             (4., 40.),
         ][i];
-        Self {
+        let mut bike = Self {
             x,
             s,
             speed: 36.,
@@ -72,10 +90,15 @@ impl Bike {
             ai_wait: 1.4 + i as f32 * 0.14,
             weapon: i % 4,
             ..Default::default()
-        }
+        };
+        bike.sync_gear();
+        bike
     }
     pub fn integrate(&mut self, track: &Track, input: Input, time: f32) {
         let dt = DT;
+        if self.gear == 0 {
+            self.sync_gear();
+        }
         for timer in [
             &mut self.stun,
             &mut self.shield,
@@ -84,6 +107,7 @@ impl Bike {
             &mut self.turbo,
             &mut self.exhausted,
             &mut self.ai_wait,
+            &mut self.shift_cut,
         ] {
             *timer = (*timer - dt).max(0.);
         }
@@ -96,6 +120,10 @@ impl Bike {
             self.speed *= 1. - dt * 2.;
             self.s += self.speed * dt;
             self.boosting = false;
+            self.drifting = false;
+            self.drift_dir = 0.;
+            self.drift_counter = 0.;
+            self.air_peak = 0.;
             if self.crash == 0. {
                 let (s, weapon, finish) = (self.s, self.weapon, self.finish);
                 *self = Self {
@@ -110,18 +138,22 @@ impl Bike {
                     finish,
                     ..Default::default()
                 };
+                self.sync_gear();
             }
             return;
         }
-        // Street, grip, sprint. More downforce trades straight-line speed
-        // for braking and less drift. All three share the same hard limiter.
+        // Street, grip, sprint. Grip trades ~8-10 km/h top straight speed for
+        // best corner grip & braking while keeping snappy 0-200 km/h pull.
         let (drag_scale, drift_scale, response) = match self.tune {
-            1 => (1.16, 0.72, 15.),
-            2 => (0.85, 1.18, 10.),
-            _ => (1., 1., 12.),
+            1 => (1.065, 0.72, 15.),
+            2 => (0.89, 1.18, 10.),
+            _ => (1.00, 1.00, 12.),
         };
         let p = track.at(self.s);
         let curve = p[6];
+        let bank = bank_angle(track.id, curve);
+        // Deterministic road camber reduces outward centrifugal pull on banked bends.
+        let curve_eff = curve + bank.sin() * 0.018;
         let can_drive = self.stun <= 0.;
         let turbo = can_drive
             && input.brake == 0.
@@ -175,24 +207,110 @@ impl Bike {
         } else {
             0.
         };
-        // Combined slip: trail braking and excess lateral load reduce available grip.
-        let demand = v * v * curve.abs() / 36. + self.steer.abs() * 0.18 + brake * brake * 0.16;
-        let drift = if self.slide > 0. {
-            1.
+
+        // Grip state vs Intentional Drift state.
+        if !can_drive || self.height > 0. || self.slide > 0. || v < 20. {
+            self.drifting = false;
+            self.drift_dir = 0.;
+            self.drift_counter = 0.;
+        } else if !self.drifting {
+            let brake_drift = brake > 0.08 && self.steer.abs() > 0.28;
+            let hard_bend_drift = self.steer.abs() > 0.72
+                && v * v * curve.abs() > 34.
+                && self.steer * curve > 0.;
+            if v > 24. && (brake_drift || hard_bend_drift) {
+                self.drifting = true;
+                self.drift_dir = self.steer.signum();
+                self.drift_counter = 0.;
+            }
         } else {
-            ((demand - 0.88) * 1.45).clamp(0., 0.82)
+            let into = self.steer * self.drift_dir;
+            if into < -0.55 && brake < 0.08 {
+                self.drift_counter += dt;
+            } else {
+                self.drift_counter = (self.drift_counter - dt * 2.).max(0.);
+            }
+            let straightened = stick.abs() < 0.14 && self.steer.abs() < 0.18 && brake < 0.08;
+            let snapped_out = self.drift_counter > 0.22;
+            if straightened || snapped_out {
+                self.drifting = false;
+                self.drift_dir = 0.;
+                self.drift_counter = 0.;
+            }
+        }
+
+        let (target_slip, slip_rate) = if self.slide > 0. {
+            (1., 8.)
+        } else if self.drifting {
+            let into = (self.steer * self.drift_dir).clamp(-1., 1.);
+            ((0.68 + 0.17 * into + 0.06 * brake).clamp(0.55, 0.85), 8.)
+        } else {
+            let demand =
+                v * v * curve_eff.abs() / 48. + self.steer.abs() * 0.12 + brake * brake * 0.12;
+            (((demand - 0.55) * 0.25).clamp(0., 0.24), 12.)
         };
-        self.slip += (drift - self.slip) * dt * 6.;
+        self.slip += (target_slip - self.slip) * dt * slip_rate;
         let grip = 1. - 0.54 * self.slip;
-        let push = gas * (17.0 - 0.095 * v) + if turbo { 24. } else { 0. };
+
+        // 6-speed torque curve matching audio.ts (13.7 m/s per gear, 0..83 m/s).
+        let g = self.gear.clamp(1, 6) as usize;
+        let gear_lo = (g - 1) as f32 * GEAR_SPAN;
+        let u = ((v - gear_lo) / GEAR_SPAN).clamp(0., 1.);
+        let rpm_band = 0.92 + 0.14 * (1. - ((u - 0.68) / 0.68).powi(2)).max(0.);
+        let shift_mult = if self.shift_cut > 0. { 0.35 } else { 1. };
+        let push =
+            gas * 13.3 * GEAR_TORQUE[g - 1] * rpm_band * shift_mult + if turbo { 25. } else { 0. };
+
+        let curb_rumble = self.height == 0. && self.x.abs() > track.width - 1. && v > 8.;
+        let slip_drag = if self.slide > 0. {
+            self.slip * 8.
+        } else if self.drifting {
+            self.slip * 4.8
+        } else {
+            self.slip * 6.
+        };
         let drag = 1.3
-            + 0.00266 * v * v * drag_scale
-            + self.slip * 8.
+            + 0.00298 * v * v * drag_scale
+            + slip_drag
+            + if curb_rumble { 1.5 } else { 0. }
             + (if track.id == 2 { 6. } else { 9.81 }) * p[5].sin();
         let engine_brake = (1. - gas) * (1. - brake) * (v * 0.045).min(2.4);
         let acc = push - drag - brake * self.brake_force() - engine_brake;
         self.speed = (v + dt * acc).clamp(0., 83.);
-        self.pitch += ((acc * 0.004).clamp(-0.09, 0.07) - self.pitch) * dt * 7.;
+
+        // Upshift / downshift transitions with hysteresis to prevent chatter.
+        let up_threshold = self.gear as f32 * GEAR_SPAN;
+        let down_threshold = (self.gear.saturating_sub(1)) as f32 * GEAR_SPAN - 2.6;
+        if self.gear < 6 && self.speed >= up_threshold {
+            self.gear = (1 + (self.speed / GEAR_SPAN) as u8).clamp(1, 6);
+            if can_drive && gas > 0.25 && input.brake == 0. && self.height == 0. {
+                self.shift_cut = 0.04;
+                self.events |= SHIFT;
+                self.pitch_vel += 0.55;
+            }
+        } else if self.gear > 1 && self.speed < down_threshold {
+            self.sync_gear();
+        }
+
+        // Spring-damper pitch suspension (launch/turbo squat, braking nose-dive, curb rumble).
+        let curb_osc = if curb_rumble {
+            (self.s * 3.8 + time * 42.).sin() * 0.022 * (v / 45.).clamp(0.2, 1.)
+        } else {
+            0.
+        };
+        let (spring_k, spring_c) = if self.height > 0. {
+            (24., 7.)
+        } else {
+            (76., 12.5)
+        };
+        let pitch_target = if self.height > 0. {
+            (self.vy * 0.028).clamp(-0.12, 0.13)
+        } else {
+            (acc * 0.0052 + if turbo { 0.025 } else { 0. } + curb_osc).clamp(-0.14, 0.13)
+        };
+        self.pitch_vel += ((pitch_target - self.pitch) * spring_k - self.pitch_vel * spring_c) * dt;
+        self.pitch = (self.pitch + self.pitch_vel * dt).clamp(-0.16, 0.15);
+
         let authority = (v / 11.).min(1.);
         let wobble = (time * 32. + self.s * 0.055).sin() * ((v - 54.) * 0.00145).max(0.);
         let target =
@@ -201,10 +319,17 @@ impl Bike {
         self.roll_rate += ((target - self.lean) * 124. - self.roll_rate * 18.) * dt;
         self.lean += self.roll_rate * dt;
         let counter = (self.steer - previous) * -0.72;
-        let line = self.steer * (8.6 + 0.034 * v) * authority;
+        let line = if self.drifting {
+            // Controllable drift arc: steer into drift_dir to tighten, countersteer to widen.
+            let base_carve = self.drift_dir * (3.6 + 0.025 * v);
+            let modulate = self.steer * (6.2 + 0.024 * v);
+            (base_carve + modulate) * authority
+        } else {
+            self.steer * (8.6 + 0.034 * v) * authority
+        };
         // Saturating lateral force keeps counter-steering effective in a
         // hairpin. Releasing the throttle or braking buys extra line control.
-        let outward = (-curve * v * v * (0.095 + 0.14 * self.slip)).clamp(-9.5, 9.5)
+        let outward = (-curve_eff * v * v * (0.095 + 0.14 * self.slip)).clamp(-9.5, 9.5)
             * (0.72 + 0.28 * gas - 0.18 * brake)
             * drift_scale;
         let skid = if self.slide > 0. {
@@ -222,10 +347,15 @@ impl Bike {
         self.vx += (line + outward + skid - self.vx) * damping * dt;
         self.vx = self.vx.clamp(-16., 16.);
         self.x += self.vx * dt;
-        self.yaw += ((-self.vx / (v + 8.) - counter + self.slip * 0.28 * self.steer + wobble)
-            - self.yaw)
-            * dt
-            * 11.;
+        let target_yaw = if self.drifting {
+            let into = (self.steer * self.drift_dir).clamp(-1., 1.);
+            let slide_t = ((self.slip - 0.55) / 0.30).clamp(0., 1.);
+            let drift_angle = (0.38 + 0.11 * slide_t + 0.03 * into).clamp(0.38, 0.52);
+            -self.drift_dir * drift_angle + wobble
+        } else {
+            -self.vx / (v + 8.) - counter + self.slip * 0.18 * self.steer + wobble
+        };
+        self.yaw += (target_yaw - self.yaw) * dt * 11.;
         self.s += self.speed * dt * (1. - (self.vx / 42.).powi(2))
             / (1. - curve * self.x).clamp(0.84, 1.16);
         if matches!(track.id, 2 | 3 | 6) {
@@ -245,12 +375,27 @@ impl Bike {
                 && (p[5] - next[5]) * v > threshold * dt;
             if self.height > 0. || crest {
                 if self.height == 0. {
-                    self.vy = (v * track.at(self.s - lookback)[5].sin()).clamp(0., max_vy);
+                    let launch_gain = if track.id == 2 { 1. } else { 1.18 };
+                    self.vy =
+                        (v * track.at(self.s - lookback)[5].sin() * launch_gain).clamp(0., max_vy);
+                    self.air_peak = 0.;
                 }
                 self.vy -= gravity * dt;
                 self.height = (self.height + self.vy * dt).max(0.);
+                self.air_peak = self.air_peak.max(self.height);
                 if self.height == 0. {
-                    self.pitch = -0.09;
+                    self.pitch_vel -= (0.85 + self.air_peak * 1.35).min(2.4);
+                    if self.air_peak > 0.32
+                        && self.crash == 0.
+                        && self.stun == 0.
+                        && self.lean.abs() < 0.45
+                        && (gas > 0.3 || input.boost)
+                    {
+                        self.nitro = (self.nitro + 14.).min(100.);
+                        self.turbo = self.turbo.max(0.55);
+                        self.events |= LAND_BOOST;
+                    }
+                    self.air_peak = 0.;
                 }
             }
         }
@@ -262,6 +407,9 @@ impl Bike {
                 self.events |= WALL;
                 self.damage(3. + 1.15 * intensity, -dir);
                 self.speed *= 0.92;
+                self.drifting = false;
+                self.drift_dir = 0.;
+                self.drift_counter = 0.;
             }
             self.vx = -dir * (2.5 + intensity * 0.52);
         }

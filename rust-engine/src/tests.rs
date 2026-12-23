@@ -253,7 +253,8 @@ fn corner_guidance_follows_the_race_and_rewards_each_apex_once() {
             r.bikes[0].events = 0;
             r.skills();
             assert_ne!(r.bikes[0].events & APEX, 0);
-            assert!(r.bikes[0].nitro >= 12.);
+            assert!(r.bikes[0].nitro >= 16.);
+            assert!(r.bikes[0].turbo >= 0.38);
             r.skills();
             assert_eq!(r.clean_turns(), (i + 1) as u32);
         }
@@ -419,6 +420,7 @@ fn drift_boost_charges_decays_and_triggers_three_tiers() {
     ];
     for (idx, (charge, expected_nitro, expected_turbo)) in cases.into_iter().enumerate() {
         r.challenge.drift_charge = charge;
+        r.bikes[0].drifting = false;
         r.bikes[0].slip = 0.1;
         r.bikes[0].speed = 40.;
         r.bikes[0].nitro = 10.;
@@ -432,29 +434,47 @@ fn drift_boost_charges_decays_and_triggers_three_tiers() {
         assert_eq!(r.bikes[0].turbo, expected_turbo);
     }
 
-    // Charging requires slip > 0.34, speed > 26, grounded, healthy.
+    // Charging requires intentional drift, slip > 0.34, speed > 24, grounded, healthy.
     r.reset();
     assert_eq!((r.drift_charge(), r.drift_boosts()), (0., 0));
-    r.bikes[0].speed = 25.;
+    // Passive high slip without intentional drift does NOT charge.
+    r.bikes[0].speed = 45.;
     r.bikes[0].slip = 0.6;
+    r.bikes[0].drifting = false;
     r.skills();
     assert_eq!(r.drift_charge(), 0.);
 
+    // Too slow while drifting does not charge.
+    r.bikes[0].speed = 23.;
+    r.bikes[0].drifting = true;
+    r.skills();
+    assert_eq!(r.drift_charge(), 0.);
+
+    // Intentional drift at speed charges cleanly.
     r.bikes[0].speed = 45.;
-    for _ in 0..40 {
+    for _ in 0..35 {
         r.skills();
     }
     let charged = r.drift_charge();
-    assert!(charged > 0.15 && charged <= 1.);
+    assert!(charged > 0.15 && charged < 0.35);
 
-    // Mid-band slip (0.22..=0.34) decays slowly without releasing.
+    // Exiting drift below Tier 1 threshold decays slowly without releasing.
+    r.bikes[0].drifting = false;
     r.bikes[0].slip = 0.28;
     r.skills();
     assert!(r.drift_charge() < charged && r.drift_charge() > 0.);
     assert_eq!(r.drift_boosts(), 0);
 
+    // Oil slick clears drift charge immediately.
+    r.bikes[0].drifting = true;
+    r.bikes[0].slide = 1.;
+    r.skills();
+    assert_eq!(r.drift_charge(), 0.);
+    r.bikes[0].slide = 0.;
+
     // Airborne or stunned blocks release; crash clears charge.
     r.challenge.drift_charge = 0.6;
+    r.bikes[0].drifting = false;
     r.bikes[0].slip = 0.1;
     r.bikes[0].stun = 0.2;
     r.bikes[0].events = 0;
@@ -581,4 +601,210 @@ fn crest_jumps_work_on_fuji_and_brooklyn_with_normal_gravity() {
             "track {id} unexpected peak height {peak_height}"
         );
     }
+}
+
+#[test]
+fn passive_gas_cruise_never_auto_drifts_while_brake_tap_drift_fires_all_three_tiers() {
+    // Holding gas only across a full lap on Track 0 keeps passive slip <= 0.25 and 0 drift boosts.
+    let mut r = Race::new();
+    r.configure(0, 0);
+    r.contest(0, 1, true);
+    let mut max_passive_slip = 0.0_f32;
+    for _ in 0..12000 {
+        r.advance(DT.into(), GAS, 0);
+        max_passive_slip = max_passive_slip.max(r.bikes[0].slip);
+        if r.bikes[0].finish > 0. {
+            break;
+        }
+    }
+    assert!(r.bikes[0].finish > 0.);
+    assert_eq!(r.drift_boosts(), 0);
+    assert!(
+        max_passive_slip <= 0.25,
+        "passive slip exceeded 0.25: {max_passive_slip}"
+    );
+
+    // Brake-tap + steer intentional drift reliably charges and fires all 3 tiers.
+    let tiers = [
+        (65usize, 0.45_f32),  // Tier 1
+        (110usize, 0.75_f32), // Tier 2
+        (170usize, 1.10_f32), // Tier 3
+    ];
+    for (hold_ticks, expected_turbo) in tiers {
+        let mut d = Race::new();
+        d.configure(2, 0); // wide straight for clean drift measurement
+        d.contest(0, 1, true);
+        for _ in 0..420 {
+            d.axes(0., 1., 0.);
+            d.advance(DT.into(), 0, 0);
+        }
+        let mut max_slip = 0.0_f32;
+        let mut max_yaw = 0.0_f32;
+        let mut fired_turbo = 0.0_f32;
+        // Initiate with brief brake tap + steer, sustain while modulating countersteer to stay off walls.
+        for i in 0..hold_ticks {
+            let brake = if i < 12 { 0.7 } else { 0. };
+            // Modulate steer inside/countersteer to keep x within track bounds without exiting drift.
+            let steer = if d.bikes[0].x > 4.5 {
+                -0.35
+            } else {
+                0.75
+            };
+            d.axes(steer, 1., brake);
+            d.advance(DT.into(), 0, 0);
+            if d.bikes[0].drifting {
+                max_slip = max_slip.max(d.bikes[0].slip);
+                max_yaw = max_yaw.max(d.bikes[0].yaw.abs());
+            }
+        }
+        // Straighten out to release drift boost.
+        for _ in 0..60 {
+            d.axes(0., 1., 0.);
+            d.advance(DT.into(), 0, 0);
+            if d.bikes[0].events & DRIFT_BOOST != 0 {
+                fired_turbo = d.bikes[0].turbo;
+                break;
+            }
+        }
+        assert!(
+            (0.55..=0.86).contains(&max_slip),
+            "hold={hold_ticks} max_slip={max_slip}"
+        );
+        assert!(
+            (0.36..=0.54).contains(&max_yaw),
+            "hold={hold_ticks} max_yaw={max_yaw}"
+        );
+        assert_eq!(d.drift_boosts(), 1, "hold={hold_ticks} failed to fire");
+        assert!(
+            (fired_turbo - expected_turbo).abs() < 0.02,
+            "hold={hold_ticks} turbo={fired_turbo} expected={expected_turbo}"
+        );
+    }
+}
+
+#[test]
+fn six_speed_upshifts_emit_shift_and_tunes_reach_200_cleanly() {
+    let mut times_200 = [0.0_f32; 3];
+    let mut top_speeds = [0.0_f32; 3];
+    for tune in 0..3u8 {
+        let mut r = Race::new();
+        r.configure(5, 0);
+        r.contest(0, 1, true);
+        r.setup(tune);
+        let mut shifts = 0u32;
+        for tick in 1..=3000 {
+            let x = r.bikes[0].x;
+            r.axes(-x * 0.25, 1., 0.);
+            r.advance(DT.into(), 0, 0);
+            let v = r.bikes[0].speed;
+            top_speeds[tune as usize] = top_speeds[tune as usize].max(v);
+            if times_200[tune as usize] == 0. && v * 3.6 >= 200. {
+                times_200[tune as usize] = tick as f32 * DT;
+            }
+            if r.bikes[0].events & SHIFT != 0 {
+                shifts += 1;
+            }
+        }
+        assert!(shifts >= 4, "tune {tune} shifts={shifts}");
+        assert!(
+            times_200[tune as usize] > 0. && times_200[tune as usize] < 10.,
+            "tune {tune} 0-200={}",
+            times_200[tune as usize]
+        );
+    }
+    // Grip (tune 1) is snappy (< 10s, ~7-8.5s) while trading ~8-10 km/h top straight speed vs Street (0).
+    assert!(times_200[1] < 9.0, "grip 0-200={}", times_200[1]);
+    assert!(top_speeds[1] < top_speeds[0] && top_speeds[0] < top_speeds[2]);
+    let grip_gap_kmh = (top_speeds[0] - top_speeds[1]) * 3.6;
+    assert!(
+        (6.0..=12.0).contains(&grip_gap_kmh),
+        "grip top speed gap={grip_gap_kmh} km/h"
+    );
+}
+
+#[test]
+fn landing_boost_fires_on_orbital_fuji_and_brooklyn_jumps() {
+    for id in [2u8, 3u8, 6u8] {
+        let mut r = Race::new();
+        r.configure(id, 0);
+        r.contest(0, 1, true);
+        let mut land_boosts = 0u32;
+        for _ in 0..10000 {
+            let x = r.bikes[0].x;
+            let steer = if x > 1. {
+                LEFT
+            } else if x < -1. {
+                RIGHT
+            } else {
+                0
+            };
+            r.advance(DT.into(), GAS | NITRO | steer, 0);
+            if r.bikes[0].events & LAND_BOOST != 0 {
+                land_boosts += 1;
+                assert!(r.bikes[0].turbo >= 0.54);
+            }
+            if r.bikes[0].finish > 0. {
+                break;
+            }
+        }
+        assert!(
+            land_boosts >= 1,
+            "track {id} did not trigger LAND_BOOST on clean jump landing"
+        );
+    }
+
+    // Direct check: excessive lean blocks LAND_BOOST.
+    let mut r = Race::new();
+    r.configure(2, 0);
+    r.bikes[0].height = 0.02;
+    r.bikes[0].air_peak = 0.6;
+    r.bikes[0].lean = 0.65;
+    r.bikes[0].turbo = 0.;
+    r.advance(DT.into(), GAS, 0);
+    assert_eq!(r.bikes[0].events & LAND_BOOST, 0);
+}
+
+#[test]
+fn banking_suspension_and_curb_rumble_behave_deterministically() {
+    // Deterministic road banking signs and clamping.
+    assert!(bank_angle(0, 0.01) < 0.);
+    assert!(bank_angle(0, -0.01) > 0.);
+    assert_eq!(bank_angle(2, 0.05), -0.22);
+    assert_eq!(bank_angle(2, -0.05), 0.22);
+    assert!(bank_angle(2, 0.01).abs() > bank_angle(6, 0.01).abs());
+
+    // Launch/turbo squat and hard-braking nose-dive.
+    let mut r = Race::new();
+    r.configure(5, 0);
+    r.contest(0, 1, true);
+    let mut max_pitch = 0.0_f32;
+    for i in 0..180 {
+        r.advance(DT.into(), GAS | NITRO, if i == 0 { START_BOOST } else { 0 });
+        max_pitch = max_pitch.max(r.bikes[0].pitch);
+    }
+    assert!(max_pitch > 0.10, "launch squat pitch={max_pitch}");
+    let mut min_pitch = 0.0_f32;
+    for _ in 0..120 {
+        r.advance(DT.into(), BRAKE, 0);
+        min_pitch = min_pitch.min(r.bikes[0].pitch);
+    }
+    assert!(min_pitch < -0.10, "brake dive pitch={min_pitch}");
+
+    // Curb rumble adds drag near road edge vs centerline.
+    let mut center = Race::new();
+    let mut curb = Race::new();
+    center.configure(5, 0);
+    curb.configure(5, 0);
+    curb.bikes[0].x = curb.track.width - 0.5;
+    for _ in 0..60 {
+        center.advance(DT.into(), GAS, 0);
+        curb.bikes[0].x = curb.track.width - 0.5;
+        curb.advance(DT.into(), GAS, 0);
+    }
+    assert!(
+        curb.bikes[0].speed < center.bikes[0].speed - 0.3,
+        "curb speed {} should be slower than center {}",
+        curb.bikes[0].speed,
+        center.bikes[0].speed
+    );
 }

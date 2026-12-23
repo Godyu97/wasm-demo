@@ -131,3 +131,12 @@ pub const PASS: u32 = 16384;
 pub const LAUNCH: u32 = 32768;
 pub const APEX: u32 = 65536;
 pub const DRIFT_BOOST: u32 = 131072;
+pub const SHIFT: u32 = 1 << 18;
+pub const LAND_BOOST: u32 = 1 << 19;
+// Reserved for Phase 4 combat/near-miss events (exact in f32 up to 1 << 23).
+#[allow(dead_code)]
+pub const NEAR_MISS: u32 = 1 << 20;
+#[allow(dead_code)]
+pub const CLASH: u32 = 1 << 21;
+#[allow(dead_code)]
+pub const KO_BOUNTY: u32 = 1 << 22;

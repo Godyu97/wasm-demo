@@ -240,32 +240,119 @@ test("A standing-start cup race stops after exactly two laps on every route", ()
   }
 });
 
-test("Drift-boost exports are available and reset cleanly", () => {
+test("Drift-boost requires intentional drift, ignores passive cruise, and resets cleanly", () => {
   const race = new Race();
   try {
+    // Passive W-only cruise across Track 0 must never auto-farm drift boosts.
     race.configure(0, 0);
     race.contest(0, 1, true);
     assert.equal(race.drift_charge(), 0);
     assert.equal(race.drift_boosts(), 0);
-    let maxCharge = 0;
-    let sawEvent = false;
-    for (let i = 0; i < 600; i++) {
-      // Alternate sustained hard steering at speed to build drift charge, then straighten.
-      const steer = i < 180 ? 0 : i < 360 ? 1 : 0;
-      race.axes(steer, 1, 0);
-      race.advance(1 / 60, steer ? 16 : 0, 0);
-      maxCharge = Math.max(maxCharge, race.drift_charge());
+    let maxPassiveSlip = 0;
+    for (let i = 0; i < 6000; i++) {
+      race.advance(1 / 60, 4, 0);
       const state = new Float32Array(
         memory.buffer,
         race.state_ptr() + race.current() * race.state_size() * 4,
         race.state_size(),
       );
-      if (state[HEADER + 24] & 131072) sawEvent = true;
+      maxPassiveSlip = Math.max(maxPassiveSlip, state[HEADER + 12]);
+      if (state[4] > 0) break;
     }
-    assert.ok(maxCharge > 0 || race.drift_boosts() > 0 || sawEvent, `drift charge=${maxCharge}`);
+    assert.equal(race.drift_boosts(), 0);
+    assert.ok(maxPassiveSlip <= 0.25, `passive slip=${maxPassiveSlip}`);
+
+    // Intentional brake-tap + steer drift on Track 2 charges and fires DRIFT_BOOST on release.
+    race.configure(2, 0);
+    race.contest(0, 1, true);
+    for (let i = 0; i < 210; i++) {
+      race.axes(0, 1, 0);
+      race.advance(1 / 60, 0, 0);
+    }
+    let maxCharge = 0;
+    let sawEvent = false;
+    for (let i = 0; i < 120; i++) {
+      const state = new Float32Array(
+        memory.buffer,
+        race.state_ptr() + race.current() * race.state_size() * 4,
+        race.state_size(),
+      );
+      const brake = i < 8 ? 0.7 : 0;
+      const steer = i < 75 ? (state[HEADER + 10] > 4.5 ? -0.35 : 0.75) : 0;
+      race.axes(steer, 1, brake);
+      race.advance(1 / 60, 0, 0);
+      maxCharge = Math.max(maxCharge, race.drift_charge());
+      const next = new Float32Array(
+        memory.buffer,
+        race.state_ptr() + race.current() * race.state_size() * 4,
+        race.state_size(),
+      );
+      if (next[HEADER + 24] & 131072) sawEvent = true;
+    }
+    assert.ok(maxCharge >= 0.35, `drift charge=${maxCharge}`);
+    assert.ok(sawEvent && race.drift_boosts() >= 1);
     race.reset();
     assert.equal(race.drift_charge(), 0);
     assert.equal(race.drift_boosts(), 0);
+  } finally {
+    race.free();
+  }
+});
+
+test("Six-speed upshifts and jump landing boosts emit events within the 432-float ABI", () => {
+  const race = new Race();
+  try {
+    assert.equal(race.state_size(), 432);
+    assert.equal(race.track_count(), 1536);
+
+    // Tune 1 (Grip) reaches 200 km/h cleanly in < 10s while emitting SHIFT (1 << 18).
+    race.configure(5, 0);
+    race.contest(0, 1, true);
+    race.setup(1);
+    let shifts = 0;
+    let t200 = null;
+    for (let i = 1; i <= 900; i++) {
+      const cur = new Float32Array(
+        memory.buffer,
+        race.state_ptr() + race.current() * 432 * 4,
+        432,
+      );
+      race.axes(-cur[HEADER + 10] * 0.25, 1, 0);
+      race.advance(1 / 60, 0, 0);
+      const next = new Float32Array(
+        memory.buffer,
+        race.state_ptr() + race.current() * 432 * 4,
+        432,
+      );
+      if (next[HEADER + 24] & (1 << 18)) shifts++;
+      if (t200 === null && next[HEADER + 8] * 3.6 >= 200) t200 = i / 60;
+    }
+    assert.ok(shifts >= 4, `shifts=${shifts}`);
+    assert.ok(t200 !== null && t200 < 10, `grip 0-200=${t200}`);
+
+    // Clean jump landings on Orbital Spire (2), Fuji (3), and Brooklyn (6) emit LAND_BOOST (1 << 19).
+    for (const id of [2, 3, 6]) {
+      race.configure(id, 0);
+      race.contest(0, 1, true);
+      let landBoosts = 0;
+      for (let i = 0; i < 6000; i++) {
+        const cur = new Float32Array(
+          memory.buffer,
+          race.state_ptr() + race.current() * 432 * 4,
+          432,
+        );
+        if (cur[4] > 0) break;
+        const x = cur[HEADER + 10];
+        race.advance(1 / 60, 4 | 16 | (x > 1 ? 1 : x < -1 ? 2 : 0), 0);
+        const next = new Float32Array(
+          memory.buffer,
+          race.state_ptr() + race.current() * 432 * 4,
+          432,
+        );
+        if (next[HEADER + 24] & (1 << 19)) landBoosts++;
+      }
+      assert.ok(landBoosts >= 1, `track ${id} landBoosts=${landBoosts}`);
+    }
   } finally {
     race.free();
   }
