@@ -93,6 +93,7 @@ export function buildScene(
     world.gantry.visible = !podium;
     wind.visible = lens.speed.value > 0.25 || lens.nitro.value > 0.01;
     wind.count = 42 + 30 * session.tier;
+    lens.blurScale.value = [0, 0.5, 1, 1][session.tier] ?? 1;
     distant.count = 0;
     for (let i = 0; i < bikes.length; i++) {
       if (i && (sim.solo || podium || state[HEADER + STRIDE * i + F.Finish])) {

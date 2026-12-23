@@ -8,6 +8,7 @@ export class Lens extends Effect {
   nitro = new T.Uniform(0);
   burst = new T.Uniform(0);
   travel = new T.Uniform(0);
+  blurScale = new T.Uniform(1);
   focus = new T.Uniform(new T.Vector2(0.5, 0.56));
   rider = new T.Uniform(new T.Vector2(0.5, 0.42));
   impact = new T.Uniform(new T.Vector3(0, 0, 1));
@@ -23,7 +24,7 @@ export class Lens extends Effect {
     super(
       "ChaseLens",
       `
-      uniform float speed, nitro, burst;
+      uniform float speed, nitro, burst, blurScale;
       uniform vec2 focus, rider;
       uniform vec3 impact;
       void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){
@@ -35,13 +36,19 @@ export class Lens extends Effect {
         float flow = smoothstep(.017,.24,dot(ray,ray)) * clear;
         float amount = speed*.031 + nitro*impact.z*.032 + burst*.058;
         vec3 c = inputColor.rgb;
-        if (flow*amount > .001) {
+        if (blurScale >= .01 && flow*amount > .001) {
           // A short, tapered shutter increasingly stretches peripheral highlights.
-          vec2 trail = ray * amount * flow * .2;
+          vec2 trail = ray * amount * flow * .2 * blurScale;
           float jitter = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-          c *= .26;
-          for(int i=0; i<5; i++){
-            c += texture2D(inputBuffer,uv-trail*(float(i)+jitter)).rgb*(.208-.03*float(i));
+          if (blurScale < .75) {
+            c *= .34;
+            c += texture2D(inputBuffer,uv-trail*(.5+jitter)).rgb*.38;
+            c += texture2D(inputBuffer,uv-trail*(1.8+jitter)).rgb*.28;
+          } else {
+            c *= .26;
+            for(int i=0; i<5; i++){
+              c += texture2D(inputBuffer,uv-trail*(float(i)+jitter)).rgb*(.208-.03*float(i));
+            }
           }
         }
         c *= 1. - smoothstep(.075,.59,dist)*.59;
@@ -66,6 +73,7 @@ export class Lens extends Effect {
     this.uniforms.set("speed", this.speed);
     this.uniforms.set("nitro", this.nitro);
     this.uniforms.set("burst", this.burst);
+    this.uniforms.set("blurScale", this.blurScale);
     this.uniforms.set("focus", this.focus);
     this.uniforms.set("rider", this.rider);
     this.uniforms.set("impact", this.impact);
@@ -129,62 +137,54 @@ export function slipstream(lens: Lens) {
   return streaks;
 }
 
-function insignia(kind: number) {
-  const color = ["", "#10eaff", "#ffac2b", "#bf71ff", "#37fc94"][kind];
-  const tex = texture(128, 128, (c) => {
-    c.fillStyle = "#141428";
-    c.strokeStyle = color;
-    c.lineWidth = 8;
-    c.beginPath();
-    c.moveTo(64, 5);
-    c.lineTo(123, 64);
-    c.lineTo(64, 123);
-    c.lineTo(5, 64);
-    c.closePath();
-    c.fill();
-    c.stroke();
-    c.fillStyle = color;
-    c.lineWidth = 6;
-    if (kind === 1) {
-      c.beginPath();
-      c.moveTo(72, 22);
-      c.lineTo(40, 68);
-      c.lineTo(60, 68);
-      c.lineTo(53, 104);
-      c.lineTo(87, 56);
-      c.lineTo(66, 56);
-      c.fill();
-    } else if (kind === 2) {
-      c.beginPath();
-      c.moveTo(64, 26);
-      c.bezierCurveTo(39, 61, 30, 92, 64, 92);
-      c.bezierCurveTo(98, 92, 89, 61, 64, 26);
-      c.fill();
-    } else if (kind === 3) {
-      for (const r of [10, 24]) {
-        c.beginPath();
-        c.arc(64, 64, r, 0, Math.PI * 2);
-        c.stroke();
-      }
-    } else {
-      c.fillRect(56, 35, 16, 58);
-      c.fillRect(35, 56, 58, 16);
-    }
-  });
-  return new T.SpriteMaterial({ map: tex, color: new T.Color(2, 2, 2), depthWrite: false });
+const PICKUP_COLORS = [
+  new T.Color(0xffffff),
+  new T.Color("#10eaff"), // 1: Turbo (cyan)
+  new T.Color("#ffac2b"), // 2: Oil (amber)
+  new T.Color("#bf71ff"), // 3: EMP (violet)
+  new T.Color("#37fc94"), // 4: Repair (emerald)
+];
+
+function facetedCoreGeometry() {
+  const geo = new T.OctahedronGeometry(0.46, 0).toNonIndexed();
+  geo.computeVertexNormals();
+  const norm = geo.getAttribute("normal");
+  const rgb = new Float32Array(norm.count * 3);
+  for (let i = 0; i < norm.count; i++) {
+    const shade = 0.56 + 0.44 * (norm.getY(i) * 0.5 + 0.5) + 0.1 * Math.abs(norm.getX(i));
+    rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = Math.min(1, shade);
+  }
+  geo.setAttribute("color", new T.BufferAttribute(rgb, 3));
+  return geo;
 }
 
 export function pickups(sim: Simulation) {
   const root = new T.Group();
-  const types = Array.from({ length: 4 }, (_, i) => insignia(i + 1));
   const total = sim.now[5];
-  const boxes = Array.from({ length: total }, (_, i) => {
-    const n = BOX_START + i * 4;
-    const sprite = new T.Sprite(types[sim.now[n + 2] - 1]);
-    sim.road.point(sim.now[n], sim.now[n + 1], 0, sprite.position);
-    root.add(sprite);
-    return sprite;
+  const capacity = Math.max(1, total);
+  const coreMat = new T.MeshBasicMaterial({
+    color: new T.Color(2, 2, 2),
+    vertexColors: true,
   });
+  const haloMat = new T.MeshBasicMaterial({
+    color: new T.Color(2.2, 2.2, 2.2),
+    transparent: true,
+    opacity: 0.78,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+  });
+  const core = new T.InstancedMesh(facetedCoreGeometry(), coreMat, capacity);
+  const halo = new T.InstancedMesh(new T.TorusGeometry(0.68, 0.045, 8, 28), haloMat, capacity);
+  core.frustumCulled = halo.frustumCulled = false;
+  core.count = halo.count = 0;
+  core.setColorAt(0, PICKUP_COLORS[1]);
+  halo.setColorAt(0, PICKUP_COLORS[1]);
+  root.add(core, halo);
+  const anchors = Array.from({ length: total }, (_, i) => {
+    const n = BOX_START + i * 4;
+    return sim.road.point(sim.now[n], sim.now[n + 1], 0);
+  });
+  const dummy = new T.Object3D();
   const oilMat = new T.MeshStandardMaterial({ roughness: 0.07, metalness: 0.62, color: 0x100e19 });
   const oil = new T.InstancedMesh(new T.CircleGeometry(1, 16).rotateX(-Math.PI / 2), oilMat, RIDERS);
   const slick = new T.Object3D();
@@ -196,15 +196,33 @@ export function pickups(sim: Simulation) {
     update(time: number) {
       const current = sim.now,
         s = sim.value(F.Distance);
+      let count = 0;
       for (let i = 0; i < total; i++) {
         const n = BOX_START + 4 * i,
-          sprite = boxes[i],
           d = sim.road.delta(s, current[n]);
-        sprite.visible = d < 175 && d > -2 && current[n + 3] === 0;
-        if (sprite.visible) {
-          sprite.position.y = sim.road.sample(current[n], 1) + 1.26 + Math.sin(time * 3 + i) * 0.14;
-          sprite.scale.setScalar(1.38 + Math.sin(time * 4 + i) * 0.09);
-        }
+        if (d >= 175 || d <= -2 || current[n + 3] !== 0) continue;
+        const anchor = anchors[i];
+        const y = anchor.y + 1.24 + Math.sin(time * 3 + i) * 0.14;
+        const pulse = 1 + Math.sin(time * 4 + i) * 0.08;
+        const kind = current[n + 2];
+        const col = PICKUP_COLORS[kind] ?? PICKUP_COLORS[1];
+        dummy.position.set(anchor.x, y, anchor.z);
+        dummy.rotation.set(0.18, -time * 2.6 + i, 0.12);
+        dummy.scale.set(0.84 * pulse, 1.32 * pulse, 0.84 * pulse);
+        dummy.updateMatrix();
+        core.setMatrixAt(count, dummy.matrix);
+        core.setColorAt(count, col);
+        dummy.rotation.set(Math.PI * 0.36 + Math.sin(time * 2 + i) * 0.24, time * 2.2 + i, 0);
+        dummy.scale.setScalar(pulse);
+        dummy.updateMatrix();
+        halo.setMatrixAt(count, dummy.matrix);
+        halo.setColorAt(count, col);
+        count++;
+      }
+      core.count = halo.count = count;
+      core.instanceMatrix.needsUpdate = halo.instanceMatrix.needsUpdate = true;
+      if (count > 0) {
+        core.instanceColor!.needsUpdate = halo.instanceColor!.needsUpdate = true;
       }
       oil.count = 0;
       for (let i = 0; i < RIDERS; i++) {
