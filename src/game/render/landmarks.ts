@@ -228,7 +228,12 @@ export function landmarks(
   art: Artwork,
 ) {
   const rng = random(932 + id);
-  const solid = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  const solid = new T.MeshStandardMaterial({
+    vertexColors: true,
+    side: T.DoubleSide,
+    roughness: 0.45,
+    metalness: 0.35,
+  });
   const glow = new T.MeshBasicMaterial({ vertexColors: true, color: new T.Color(2.6, 1.9, 1.9) });
   function put(mesh: T.Object3D, s: number, x: number, y = 0, scale = 1, yaw = road.yaw(s)) {
     road.point(s, x, y, mesh.position);

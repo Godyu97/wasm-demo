@@ -1,6 +1,6 @@
 import * as T from "three";
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
-import { Field as F, BOX_START, RIDERS, Simulation } from "../simulation";
+import { Field as F, HEADER, STRIDE, BOX_START, RIDERS, Simulation } from "../simulation";
 import { texture } from "./geometry";
 
 export class Lens extends Effect {
@@ -182,7 +182,7 @@ export function pickups(sim: Simulation) {
   root.add(core, halo);
   const anchors = Array.from({ length: total }, (_, i) => {
     const n = BOX_START + i * 4;
-    return sim.road.point(sim.now[n], sim.now[n + 1], 0);
+    return sim.road.bankedPoint(sim.trackId, sim.now[n], sim.now[n + 1], 0);
   });
   const dummy = new T.Object3D();
   const oilMat = new T.MeshStandardMaterial({ roughness: 0.07, metalness: 0.62, color: 0x100e19 });
@@ -228,8 +228,13 @@ export function pickups(sim: Simulation) {
       for (let i = 0; i < RIDERS; i++) {
         const n = BOX_START + total * 4 + i * 3;
         if (current[n + 2] <= 0) continue;
-        sim.road.point(current[n], current[n + 1], 0.038, slick.position);
-        slick.rotation.set(sim.road.sample(current[n], 5), sim.road.yaw(current[n]), 0, "YXZ");
+        sim.road.bankedPoint(sim.trackId, current[n], current[n + 1], 0.038, slick.position);
+        slick.rotation.set(
+          sim.road.sample(current[n], 5),
+          sim.road.yaw(current[n]),
+          sim.road.bank(sim.trackId, current[n]),
+          "YXZ",
+        );
         slick.updateMatrix();
         oil.setMatrixAt(oil.count++, slick.matrix);
       }
@@ -356,6 +361,165 @@ export function ribbons() {
     },
     flush() {
       xyz.needsUpdate = rgb.needsUpdate = true;
+    },
+  };
+}
+
+// Pooled GPU-fading skid-mark quad buffer (1 draw call, zero textures).
+export function skidMarks() {
+  const capacity = 512;
+  const geo = new T.BufferGeometry();
+  const pos = new T.BufferAttribute(new Float32Array(capacity * 4 * 3), 3);
+  const col = new T.BufferAttribute(new Float32Array(capacity * 4 * 4), 4);
+  const birth = new T.BufferAttribute(new Float32Array(capacity * 4).fill(-99), 1);
+  const uv = new T.BufferAttribute(new Float32Array(capacity * 4 * 2), 2);
+  pos.setUsage(T.DynamicDrawUsage);
+  col.setUsage(T.DynamicDrawUsage);
+  birth.setUsage(T.DynamicDrawUsage);
+  const indices = new Uint16Array(capacity * 6);
+  for (let i = 0; i < capacity; i++) {
+    const v = i * 4;
+    indices[i * 6] = v;
+    indices[i * 6 + 1] = v + 1;
+    indices[i * 6 + 2] = v + 2;
+    indices[i * 6 + 3] = v + 2;
+    indices[i * 6 + 4] = v + 1;
+    indices[i * 6 + 5] = v + 3;
+    uv.setXY(v, 0, 0);
+    uv.setXY(v + 1, 1, 0);
+    uv.setXY(v + 2, 0, 1);
+    uv.setXY(v + 3, 1, 1);
+  }
+  geo.setAttribute("position", pos);
+  geo.setAttribute("aColor", col);
+  geo.setAttribute("aBirth", birth);
+  geo.setAttribute("uv", uv);
+  geo.setIndex(new T.BufferAttribute(indices, 1));
+
+  const uTime = { value: 0 };
+  const mat = new T.ShaderMaterial({
+    uniforms: { uTime },
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    vertexShader: `
+      attribute vec4 aColor;
+      attribute float aBirth;
+      uniform float uTime;
+      varying vec4 vCol;
+      varying float vEdge;
+      void main() {
+        float age = uTime - aBirth;
+        float fade = clamp(1.0 - age / 9.0, 0.0, 1.0);
+        vCol = vec4(aColor.rgb, aColor.a * fade * fade);
+        vEdge = abs(uv.x * 2.0 - 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      varying vec4 vCol;
+      varying float vEdge;
+      void main() {
+        float feather = 1.0 - smoothstep(0.62, 1.0, vEdge);
+        float a = vCol.a * feather;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(vCol.rgb, a);
+      }`,
+  });
+  const mesh = new T.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 5;
+
+  const prev = Array.from({ length: RIDERS }, () => new T.Vector3());
+  const prevRight = Array.from({ length: RIDERS }, () => new T.Vector3(1, 0, 0));
+  const cur = new T.Vector3();
+  const curRight = new T.Vector3();
+  const active = new Uint8Array(RIDERS);
+  let cursor = 0;
+
+  return {
+    mesh,
+    reset() {
+      active.fill(0);
+      birth.array.fill(-99);
+      birth.needsUpdate = true;
+      cursor = 0;
+    },
+    update(sim: Simulation, visible: { root: T.Object3D }[], time: number) {
+      uTime.value = time;
+      const s = sim.now;
+      let dirty = false;
+      for (let i = 0; i < visible.length; i++) {
+        if (!visible[i].root.visible) {
+          active[i] = 0;
+          continue;
+        }
+        const base = HEADER + i * STRIDE;
+        const speed = s[base + F.Speed];
+        const slip = s[base + F.Slip];
+        const crash = s[base + F.Crash];
+        const finish = s[base + F.Finish];
+        const dist = sim.value(F.Distance, i);
+        const offset = sim.value(F.Offset, i);
+        const flight = Math.max(0, sim.value(F.Y, i) - sim.road.sample(dist, 1));
+        const braking = !crash && s[base + F.Pitch] < -0.04;
+        const skidding = !finish && flight < 0.08 && speed > 8 && (slip > 0.35 || braking);
+        if (!skidding) {
+          active[i] = 0;
+          continue;
+        }
+        const rearS = dist - 0.72;
+        sim.road.bankedPoint(sim.trackId, rearS, offset, 0.032, cur);
+        const b = sim.road.bank(sim.trackId, rearS);
+        const cb = Math.cos(b),
+          sb = Math.sin(b);
+        const tx = sim.road.sample(rearS, 3),
+          tz = sim.road.sample(rearS, 4);
+        curRight.set(-tz * cb, sb, tx * cb);
+
+        if (!active[i]) {
+          prev[i].copy(cur);
+          prevRight[i].copy(curRight);
+          active[i] = 1;
+          continue;
+        }
+        const segSq = prev[i].distanceToSquared(cur);
+        if (segSq < 0.06) continue;
+        if (segSq > 36) {
+          prev[i].copy(cur);
+          prevRight[i].copy(curRight);
+          continue;
+        }
+
+        const slot = cursor++ % capacity;
+        const v0 = slot * 4;
+        const halfW = 0.13 + Math.min(0.11, slip * 0.14);
+        const p = prev[i],
+          pr = prevRight[i];
+        pos.setXYZ(v0, p.x - pr.x * halfW, p.y - pr.y * halfW, p.z - pr.z * halfW);
+        pos.setXYZ(v0 + 1, p.x + pr.x * halfW, p.y + pr.y * halfW, p.z + pr.z * halfW);
+        pos.setXYZ(v0 + 2, cur.x - curRight.x * halfW, cur.y - curRight.y * halfW, cur.z - curRight.z * halfW);
+        pos.setXYZ(v0 + 3, cur.x + curRight.x * halfW, cur.y + curRight.y * halfW, cur.z + curRight.z * halfW);
+
+        // Dark charred rubber with subtle glowing amber-orange drift-burn edge tint when slip > 0.55.
+        const heat = T.MathUtils.smoothstep(slip, 0.55, 0.85);
+        const alpha = T.MathUtils.clamp(0.42 + slip * 0.45 + (braking ? 0.2 : 0), 0.35, 0.82);
+        const r = 0.035 + heat * 0.62;
+        const g = 0.032 + heat * 0.2;
+        const bl = 0.042 - heat * 0.02;
+        for (let k = 0; k < 4; k++) {
+          col.setXYZW(v0 + k, r, g, bl, alpha);
+          birth.setX(v0 + k, time);
+        }
+        prev[i].copy(cur);
+        prevRight[i].copy(curRight);
+        dirty = true;
+      }
+      if (dirty) {
+        pos.needsUpdate = col.needsUpdate = birth.needsUpdate = true;
+      }
     },
   };
 }

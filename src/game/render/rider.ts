@@ -1,5 +1,5 @@
 import * as T from "three";
-import { Field as F, HEADER, STRIDE, Simulation, colors } from "../simulation";
+import { Field as F, HEADER, STRIDE, Signal, Simulation, colors } from "../simulation";
 import { Parts, Vec } from "./geometry";
 import { Finishes, jacket, motorcycle } from "./motorcycle";
 
@@ -138,13 +138,33 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
   body.add(...gear);
   const hand = new T.Vector3();
   const base = HEADER + STRIDE * index;
-  let wheelRotation = 0;
-  function update(sim: Simulation, dt: number, time: number, launch = 0) {
+  let wheelRotation = 0,
+    prevSpeed = 0,
+    brakeGlow = 0,
+    heatGlow = 0,
+    heave = 0,
+    heaveVel = 0,
+    airPeak = 0;
+  function update(sim: Simulation, dt: number, time: number, launch = 0, touchdown = 0) {
     const s = sim.now;
     sim.pose(index, root.position, root.quaternion);
+    const dist = sim.value(F.Distance, index);
+    const offset = sim.value(F.Offset, index);
+    const groundY = sim.road.sample(dist, 1);
+    const flight = Math.max(0, root.position.y - groundY);
+    const bank = sim.road.bank(sim.trackId, dist);
+    const groundBlend = 1 - T.MathUtils.smoothstep(flight, 0, 0.9);
+    const dxBank = offset * (Math.cos(bank) - 1) * groundBlend;
+    const dyBank = offset * Math.sin(bank) * groundBlend;
+    root.position.x -= dxBank * sim.road.sample(dist, 4);
+    root.position.y += dyBank;
+    root.position.z += dxBank * sim.road.sample(dist, 3);
+
     const lean = sim.value(F.Lean, index),
       side = s[base + F.Side],
-      phase = s[base + F.Phase];
+      phase = s[base + F.Phase],
+      pitch = s[base + F.Pitch],
+      events = s[base + F.Events];
     const w = s[base + F.Weapon],
       boost = s[base + F.Crash] ? 0 : s[base + F.Boost],
       speed = s[base + F.Speed],
@@ -152,30 +172,79 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
     const crash = s[base + F.Crash],
       fall = crash > 0 ? 2.25 - crash : 0;
     const dir = s[base + F.HitDirection] || 1;
-    chassis.rotation.z = lean - dir * Math.min(fall * 4, 1.32);
-    chassis.position.y = Math.abs(Math.sin(lean)) * 0.052 + Math.min(0.23, fall);
+    const braking = !crash && (pitch < -0.025 || (dt > 0.001 && (prevSpeed - speed) / dt > 11));
+    prevSpeed = speed;
+    brakeGlow = dt > 0 ? T.MathUtils.damp(brakeGlow, braking ? 1 : 0, braking ? 18 : 10, dt) : braking ? 1 : 0;
+
+    // Spring-damper visual suspension heave: landing compression, boost/shift squat & curb chatter.
+    if (flight > 0.08) airPeak = Math.max(airPeak, flight);
+    const landed = touchdown > 0 ? touchdown : airPeak > 0.12 && flight < 0.03 ? Math.min(1, Math.sqrt(airPeak)) : 0;
+    if (landed > 0) {
+      heaveVel -= 0.65 + landed * 1.15;
+      airPeak = 0;
+    }
+    if (events & Signal.Shift) heaveVel -= 0.42;
+    const squat = -0.032 * boost - 0.02 * launch;
+    if (dt > 0) {
+      heaveVel += ((squat - heave) * 140 - heaveVel * 16) * dt;
+      heave = T.MathUtils.clamp(heave + heaveVel * dt, -0.14, 0.07);
+    } else {
+      heave = heaveVel = airPeak = 0;
+    }
+    const onCurb = flight < 0.05 && Math.abs(offset) > sim.road.width - 1.0 && speed > 10;
+    const chatter = onCurb ? Math.sin(time * 78 + index) * 0.015 * Math.min(1, speed / 40) : 0;
+
+    chassis.rotation.z = lean + bank * groundBlend * 0.55 - dir * Math.min(fall * 4, 1.32);
+    chassis.position.y = Math.max(0, Math.abs(Math.sin(lean)) * 0.052 + Math.min(0.23, fall) + heave + chatter);
     chassis.rotation.y = fall * 0.74;
     wheelRotation = s[0] === 0 ? 0 : (wheelRotation - (dt * speed) / 0.36) % 6.283185;
     bike.front.rotation.x = bike.back.rotation.x = wheelRotation;
     bike.front.rotation.y = -s[base + F.Steering] * 0.095;
-    bike.contact.position.y = Math.min(
-      0,
-      sim.road.sample(sim.value(F.Distance, index), 1) - root.position.y,
-    );
+    bike.contact.position.y = Math.min(0, groundY + dyBank - root.position.y);
     bike.contact.rotation.x = -sim.value(F.Pitch, index);
-    bike.glow.scale.x = boost ? 1.1 : 0.87;
+    bike.contact.rotation.z = bank * groundBlend;
+    bike.glow.scale.set((boost ? 1.1 : 0.87) + brakeGlow * 0.74, 0.28 + brakeGlow * 0.24, 1);
+    if (index === 0) {
+      bike.glow.material.color.setRGB(
+        1.3 + brakeGlow * 2.7,
+        0.33 + brakeGlow * 0.12,
+        0.19 - brakeGlow * 0.06,
+      );
+    }
     bike.flames.visible = boost > 0;
     if (boost)
       for (const jet of bike.flames.children) {
         jet.scale.z =
           (index ? 1.24 : 1.72) + launch * 0.86 + 0.12 * Math.sin(time * 48 + jet.position.x);
       }
-    if (bike.tail) {
-      bike.tail.color.setHex(boost ? 0x19aaff : 0xff1910);
-      bike.tail.intensity = boost ? 3.7 + 3 * launch : 0.85;
-      bike.tail.distance = boost ? 3.9 : 2.1;
+    if (bike.heat) {
+      const targetHeat = crash ? 0 : Math.min(1, Math.max(0, (speed - 36) / 44) * 0.55 + boost * 0.92);
+      heatGlow =
+        dt > 0
+          ? T.MathUtils.damp(heatGlow, targetHeat, targetHeat > heatGlow ? 4.5 : 1.05, dt)
+          : targetHeat;
+      bike.heat.color.setRGB(0.9 + heatGlow * 3.1, 0.14 + heatGlow * 0.8, 0.03 + heatGlow * 0.12);
+      bike.heat.opacity = 0.15 + heatGlow * 0.78;
     }
-    body.position.set(0, Math.sin(time * 22) * 0.005, 0);
+    if (bike.tail) {
+      if (boost) {
+        bike.tail.color.setHex(0x19aaff);
+        bike.tail.intensity = 3.7 + 3 * launch;
+        bike.tail.distance = 3.9;
+      } else {
+        bike.tail.color.setHex(0xff1910);
+        bike.tail.intensity = 0.85 + brakeGlow * 2.95;
+        bike.tail.distance = 2.1 + brakeGlow * 1.9;
+      }
+    }
+    // Rider hang-off, knee-down, aero tuck & apex look.
+    const hangWeight = crash ? 0 : T.MathUtils.smoothstep(Math.abs(lean), 0.22, 0.78);
+    const inside = -Math.sign(lean);
+    body.position.set(
+      inside * hangWeight * 0.165,
+      Math.sin(time * 22) * 0.005 - 0.048 * boost - hangWeight * 0.042,
+      0,
+    );
     body.rotation.set(0, 0, -lean * 0.085 - dir * stun * 0.59);
     if (crash) {
       body.position.set(
@@ -189,11 +258,15 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
     const extend = phase < 0 ? 0 : Math.min(1, 0.46 + phase * 1.7, 2 - phase);
     const pull = phase < 0 ? 1 + phase : 0;
     torso.rotation.set(
-      -0.647 - 0.12 * boost + 0.19 * extend,
-      0.12 * side * (pull - extend),
-      lean * 0.21 - side * extend * 0.26,
+      -0.647 - 0.24 * boost + 0.19 * extend - hangWeight * 0.08,
+      0.12 * side * (pull - extend) - inside * hangWeight * 0.14,
+      lean * 0.26 - side * extend * 0.26,
     );
-    head.rotation.set(0.47 + boost * 0.08, -side * extend * 0.83, lean * -0.26);
+    head.rotation.set(
+      0.47 + boost * 0.14,
+      -side * extend * 0.83 + lean * 0.45 * (1 - extend),
+      lean * -0.32,
+    );
     head.position.y = 0.73 + Math.sin(time * 7) * 0.006;
     for (let j = 0; j < 2; j++) {
       const { joint, end, d } = arms[j];
@@ -213,9 +286,18 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
           .add(joint.position);
       }
       const kick = side === d && w === 1 ? extend : 0;
+      const kneeOut = !crash && d === inside ? hangWeight * (1 - kick) : 0;
       const leg = legs[j];
-      leg.joint.rotation.set(0, -d * kick * 0.91, d * kick * 0.53);
-      leg.end.rotation.set(kick * 0.48, d * kick * 1.74, d * kick * 0.75);
+      leg.joint.rotation.set(
+        0.14 * kneeOut,
+        -d * (kick * 0.91 + kneeOut * 0.64),
+        d * (kick * 0.53 + kneeOut * 0.28),
+      );
+      leg.end.rotation.set(
+        kick * 0.48 - 0.16 * kneeOut,
+        d * (kick * 1.74 + kneeOut * 0.18),
+        d * (kick * 0.75 - kneeOut * 0.22),
+      );
     }
     for (let j = 0; j < 2; j++) {
       const weapon = gear[j];

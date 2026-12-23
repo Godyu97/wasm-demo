@@ -163,7 +163,7 @@ function roadSign() {
   });
 }
 
-function lamp() {
+function lamp(mat: T.Material) {
   const p = new Parts();
   p.rod([0, 0, 0], [0, 8.3, 0], 0.146, 0x23263c, 0.085);
   p.rod([0, 0, 0], [0, 0.85, 0], 0.25, 0x343344, 0.19);
@@ -171,7 +171,7 @@ function lamp() {
   p.rod([-0.58, 8.92, 0], [-2.86, 9.35, 0], 0.091, 0x25263b, 0.06);
   p.box([-3, 9.33, 0], [1.14, 0.18, 0.39], 0x252134, [0, 0, -0.08]);
   const group = new T.Group();
-  group.add(p.mesh(new T.MeshLambertMaterial({ vertexColors: true })));
+  group.add(p.mesh(mat));
   const bulb = new T.Mesh(
     new T.BoxGeometry(0.99, 0.086, 0.33),
     new T.MeshBasicMaterial({ color: new T.Color(8, 4.4, 1.75) }),
@@ -201,7 +201,12 @@ export function coast(road: Road, id: number, art: Artwork) {
           roughness: 0.86,
         })
       : null;
-  const solid = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  const solid = new T.MeshStandardMaterial({
+    vertexColors: true,
+    side: T.DoubleSide,
+    roughness: 0.45,
+    metalness: 0.35,
+  });
   const signMat = new T.MeshBasicMaterial({
     map: roadSign(),
     side: T.DoubleSide,
@@ -213,7 +218,7 @@ export function coast(road: Road, id: number, art: Artwork) {
     color: new T.Color(3.2, 1.8, 1.4),
   });
   const trees = Array.from({ length: id ? 0 : 5 }, (_, i) => palmTree(91 + i * 655, rockMat));
-  const pole = lamp();
+  const pole = lamp(solid);
   const segments = 24;
   const chunks: T.Group[] = [];
   const length = road.length / segments;
@@ -308,16 +313,24 @@ export function coast(road: Road, id: number, art: Artwork) {
     bars = new Triangles(),
     lit = new Triangles(),
     signs = new Triangles();
+  const railColor =
+    id === 3
+      ? new T.Color(0.95, 0.85, 0.88)
+      : id === 4
+        ? new T.Color(1.6, 0.82, 0.25)
+        : id === 6
+          ? new T.Color(1.35, 0.84, 0.42)
+          : new T.Color(0.02, 2, 3);
   const rail = new T.Mesh(
     new T.BoxGeometry(1, 1, 1),
-    new T.MeshBasicMaterial({ color: new T.Color(0.02, 2, 3) }),
+    new T.MeshBasicMaterial({ color: railColor }),
   );
   const boundaries = [0];
   for (let i = 0; i < segments; i++) {
     const start = i * length,
       end = start + length;
     const chunk = new T.Group();
-    const point = (s: number, x: number, y = 0) => road.point(s, (x * edge) / 8.5, y);
+    const point = (s: number, x: number, y = 0) => road.bankedPoint(id, s, (x * edge) / 8.5, y);
     for (let j = 0; j < 64; j++) {
       const a = start + (j * length) / 64,
         b = a + length / 64;
@@ -342,8 +355,9 @@ export function coast(road: Road, id: number, art: Artwork) {
             color,
           );
         };
-        rail.position.copy(point((a + b) / 2, side * 8.4, 0.86));
-        rail.rotation.set(road.sample(a, 5), road.yaw((a + b) / 2), 0, "YXZ");
+        const mid = (a + b) / 2;
+        rail.position.copy(point(mid, side * 8.4, 0.86));
+        rail.rotation.set(road.sample(mid, 5), road.yaw(mid), road.bank(id, mid), "YXZ");
         rail.scale.set(0.1, 0.045, (b - a) * 1.25);
         add(rail, a);
         const paint = j % 4 < 2 ? red : concrete;

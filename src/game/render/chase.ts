@@ -16,7 +16,10 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
     lag = 0,
     drive = 0,
     boost = 0,
-    launch = 0;
+    launch = 0,
+    brakeZoom = 0,
+    driftShift = 0,
+    surge = 0;
   let kick = 0,
     side = 0,
     age = 0,
@@ -25,7 +28,7 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
     crash = 0;
 
   function reset() {
-    bank = pan = lag = drive = boost = launch = 0;
+    bank = pan = lag = drive = boost = launch = brakeZoom = driftShift = surge = 0;
     kick = side = age = landing = flightPeak = crash = 0;
     lens.reset();
   }
@@ -42,17 +45,25 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
     const v = sim.value(F.Speed);
     const offset = sim.value(F.Offset);
     const lean = sim.value(F.Lean);
+    const slip = sim.value(F.Slip);
+    const steer = sim.value(F.Steering);
+    const lateral = sim.value(F.Lateral);
     const flight = Math.max(0, sim.value(F.Y) - road.sample(s, 1));
     const portrait = Math.max(0, 1.3 - camera.aspect);
     const motionScale = motion.matches ? 0.2 : 1;
     const pace = smoothstep(v, 9, 81);
     const wrecked = sim.now[HEADER + F.Crash] > 0;
     const throttle = wrecked ? 0 : sim.now[HEADER + F.Boost];
+    const braking = !wrecked && sim.now[HEADER + F.Pitch] < -0.025 ? 1 : 0;
     drive = damp(drive, pace, 6, dt);
     crash = damp(crash, wrecked ? 1 : 0, 6, dt);
+    brakeZoom = damp(brakeZoom, braking, braking ? 12 : 6, dt);
     if (events & Signal.Boost) launch = 1 - boost;
+    if (events & Signal.LandBoost) surge = Math.max(surge, 0.85);
+    if (events & Signal.KoBounty) surge = Math.max(surge, 1.15);
     boost = damp(boost, throttle, throttle ? 14 : 6, dt);
     launch *= Math.exp(-dt * 5.6);
+    surge *= Math.exp(-dt * 4.5);
     const punch = launch * smoothstep(boost, 0, 0.65);
     age += dt;
     if (hit && hit.power >= kick * Math.exp(-age * 8.8)) {
@@ -76,19 +87,29 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
     const preview = 7 + v * 0.21;
     const curve = 0.6 * road.sample(s + preview, 6) + 0.4 * road.sample(s + preview * 1.8, 6);
     const turn = clamp((curve * v * v) / 44, -1, 1);
+    const groundBlend = 1 - smoothstep(flight, 0, 0.9);
+    const roadBank = road.bank(sim.trackId, s) * groundBlend;
+    const bankLift = offset * Math.sin(roadBank);
     pan = damp(pan, turn, 9, dt);
-    bank = damp(bank, clamp(lean * 0.18 - turn * 0.076, -0.21, 0.21), 5.6, dt);
+    bank = damp(bank, clamp(lean * 0.18 + roadBank * 0.42 - turn * 0.076, -0.25, 0.25), 5.6, dt);
     lag = damp(lag, offset, 9, dt);
+    const driftTarget =
+      !wrecked && slip > 0.32
+        ? clamp(-lateral * 0.085 - steer * slip * 0.78, -1.15, 1.15) * smoothstep(slip, 0.32, 0.72)
+        : 0;
+    driftShift = damp(driftShift, driftTarget, 7.5, dt);
     const arc = motionScale * (1 - crash);
     const rush = drive * motionScale;
     const jet = boost * motionScale;
-    const sway = clamp((lag - offset) * 0.54 - lean * 0.54 + pan * 0.42, -0.92, 0.92);
+    const sway = clamp((lag - offset) * 0.54 - lean * 0.54 + pan * 0.42 + driftShift, -1.35, 1.35);
     const x = clamp(offset + sway * arc + recoil * side * jolt * 0.34, -road.width, road.width);
     const distance =
       4.76 -
       rush * 0.53 +
       jet * 0.32 +
       punch * motionScale * 0.54 +
+      surge * motionScale * 0.48 -
+      brakeZoom * motionScale * 0.42 +
       portrait * 1.36 +
       crash * 2.3 -
       recoil * 0.26 * jolt;
@@ -102,15 +123,17 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
       bounce * (rush + jet) -
       recoil * Math.sin(age * 56) * 0.17 -
       landing * 0.28 * motionScale;
-    road.point(s - distance, x, height + flight * 0.9, camera.position);
-    const aim = offset * 0.89 + arc * (pan * 1.6 - lean * 0.68);
-    road.point(s + 11 + v * 0.09, aim, -0.23 + flight * 0.68 + crash * 0.5, target);
+    road.point(s - distance, x, height + flight * 0.9 + bankLift, camera.position);
+    const aim = offset * 0.89 + arc * (pan * 1.6 - lean * 0.68 - driftShift * 0.28);
+    road.point(s + 11 + v * 0.09, aim, -0.23 + flight * 0.68 + crash * 0.5 + bankLift, target);
     camera.fov =
       64 +
       6 * drive +
       7.5 * rush +
       6.5 * jet +
       6.5 * punch * motionScale +
+      surge * motionScale * 5.8 -
+      brakeZoom * motionScale * 2.6 +
       portrait * 9 -
       recoil * 5 -
       crash * 4;
@@ -130,16 +153,16 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
     camera.updateMatrixWorld();
 
     // Steer the optic flow down the road, keeping the rider and vanishing point sharp.
-    road.point(s + 27, offset * 0.73, flight * 0.55, screen).project(camera);
+    road.point(s + 27, offset * 0.73, flight * 0.55 + bankLift, screen).project(camera);
     lens.focus.value.set(
       0.5 + clamp(screen.x * 0.45, -0.16, 0.16),
       0.5 + clamp(screen.y * 0.5, -0.1, 0.16),
     );
-    screen.set(sim.value(F.X), sim.value(F.Y) + 0.82, sim.value(F.Z)).project(camera);
+    screen.set(sim.value(F.X), sim.value(F.Y) + 0.82 + bankLift, sim.value(F.Z)).project(camera);
     lens.rider.value.set(0.5 + screen.x * 0.5, 0.5 + screen.y * 0.5);
     lens.speed.value = (rush + 0.27 * smoothstep(v, 12, 43) * motionScale) * (1 - crash);
     lens.nitro.value = boost;
-    lens.burst.value = punch * motionScale;
+    lens.burst.value = Math.min(1.4, (punch + surge * 0.55) * motionScale);
     lens.impact.value.set(shock, side, motionScale);
     lens.travel.value = s;
     return touchdown;
@@ -153,8 +176,14 @@ export function chaseCamera(sim: Simulation, lens: Lens) {
     const side = x < 0 ? 1 : -1;
     const angle = 0.92 + (motion.matches ? 0 : 0.27 * Math.sin(elapsed * 0.28));
     const radius = wide ? Math.max(4.12, 6.75 / camera.aspect) : Math.max(3.7, 5.9 / camera.aspect);
-    road.point(s + radius * Math.cos(angle), x + side * radius * Math.sin(angle), 1.15, camera.position);
-    target.set(sim.value(F.X), sim.value(F.Y) + 0.88, sim.value(F.Z));
+    const bankLift = x * Math.sin(road.bank(sim.trackId, s));
+    road.point(
+      s + radius * Math.cos(angle),
+      x + side * radius * Math.sin(angle),
+      1.15 + bankLift,
+      camera.position,
+    );
+    target.set(sim.value(F.X), sim.value(F.Y) + 0.88 + bankLift, sim.value(F.Z));
     camera.fov = 45;
     camera.lookAt(target);
     const width = 1000 * camera.aspect;
