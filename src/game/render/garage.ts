@@ -4,6 +4,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { Session, paint, neon } from "../session";
 import { finishes, motorcycle } from "./motorcycle";
+import { graphics } from "./livery";
 import { Parts, random, radial, texture, disposeTree } from "./geometry";
 import type { Road } from "../simulation";
 
@@ -31,9 +32,55 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
   scene.environmentIntensity = 0.48;
   scene.background = new T.Color(0x121632);
   scene.fog = new T.FogExp2(0x091026, 0.048);
-  const bike = motorcycle(0, finishes(), paint[c.body], neon[c.lights]);
+  const mats = finishes();
+  let activeBody = c.body,
+    activeLights = c.lights;
+  const bike = motorcycle(0, mats, paint[activeBody], neon[activeLights]);
   bike.flames.visible = false;
   bike.root.rotation.y = 2.22;
+  // Index painted, neon, and printed livery meshes once so setPaint hot-swaps in-place.
+  const initBodyCol = new T.Color(paint[activeBody]);
+  const initNeonCol = new T.Color(neon[activeLights]);
+  const paintVerts: { attr: T.BufferAttribute; indices: number[] }[] = [];
+  const neonVerts: { attr: T.BufferAttribute; indices: number[] }[] = [];
+  let liveryMesh: T.Mesh | null = null;
+  bike.root.traverse((obj) => {
+    if (!(obj instanceof T.Mesh)) return;
+    const mat = obj.material;
+    if (mat === mats.paint || mat === mats.frame) {
+      const col = obj.geometry.getAttribute("color");
+      if (col instanceof T.BufferAttribute) {
+        const indices: number[] = [];
+        for (let i = 0; i < col.count; i++) {
+          if (
+            Math.abs(col.getX(i) - initBodyCol.r) +
+              Math.abs(col.getY(i) - initBodyCol.g) +
+              Math.abs(col.getZ(i) - initBodyCol.b) <
+            0.015
+          )
+            indices.push(i);
+        }
+        if (indices.length) paintVerts.push({ attr: col, indices });
+      }
+    } else if (mat === mats.led) {
+      const col = obj.geometry.getAttribute("color");
+      if (col instanceof T.BufferAttribute) {
+        const indices: number[] = [];
+        for (let i = 0; i < col.count; i++) {
+          if (
+            Math.abs(col.getX(i) - initNeonCol.r) +
+              Math.abs(col.getY(i) - initNeonCol.g) +
+              Math.abs(col.getZ(i) - initNeonCol.b) <
+            0.015
+          )
+            indices.push(i);
+        }
+        if (indices.length) neonVerts.push({ attr: col, indices });
+      }
+    } else if (mat instanceof T.MeshPhysicalMaterial && !mat.vertexColors && mat.map) {
+      liveryMesh = obj;
+    }
+  });
   // Contact patches stay under the wheels when the turntable rotates.
   const patch = new T.MeshBasicMaterial({
     map: radial("#000000"), transparent: true, opacity: 0.94, depthWrite: false,
@@ -44,13 +91,43 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
     shadow.position.set(0, 0.009, z);
     bike.root.add(shadow);
   }
-  const wash = new T.Mesh(new T.PlaneGeometry(1.65, 2.2), new T.MeshBasicMaterial({
-    map: radial(neon[c.lights]), transparent: true, opacity: 0.24, depthWrite: false,
+  const washMat = new T.MeshBasicMaterial({
+    map: radial("#ffffff"),
+    color: new T.Color(neon[activeLights]),
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
     blending: T.AdditiveBlending,
-  }));
+  });
+  const wash = new T.Mesh(new T.PlaneGeometry(1.65, 2.2), washMat);
   wash.rotation.x = -Math.PI / 2;
   wash.position.y = 0.015;
   bike.root.add(wash);
+  const swapCol = new T.Color();
+  function setPaint(bodyIndex: number, lightsIndex: number) {
+    if (bodyIndex === activeBody && lightsIndex === activeLights) return;
+    activeBody = bodyIndex;
+    activeLights = lightsIndex;
+    const bodyHex = paint[bodyIndex],
+      neonHex = neon[lightsIndex];
+    swapCol.set(bodyHex);
+    for (const { attr, indices } of paintVerts) {
+      for (let i = 0; i < indices.length; i++) attr.setXYZ(indices[i], swapCol.r, swapCol.g, swapCol.b);
+      attr.needsUpdate = true;
+    }
+    swapCol.set(neonHex);
+    for (const { attr, indices } of neonVerts) {
+      for (let i = 0; i < indices.length; i++) attr.setXYZ(indices[i], swapCol.r, swapCol.g, swapCol.b);
+      attr.needsUpdate = true;
+    }
+    washMat.color.copy(swapCol);
+    if (liveryMesh) {
+      const prev = liveryMesh.material as T.MeshPhysicalMaterial;
+      liveryMesh.material = graphics(bodyHex, neonHex);
+      prev.map?.dispose();
+      prev.dispose();
+    }
+  }
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const beams = new Parts(),
     cyan = new Parts(),
@@ -226,6 +303,7 @@ export function garage(scene: T.Scene, gl: T.WebGLRenderer, s: Session, art: Art
     vertical = 0;
   let t = 0;
   return {
+    setPaint,
     frame(camera: T.PerspectiveCamera, dt: number) {
       if (!reducedMotion.matches) t += dt;
       drops.position.y = -((t * 4) % 4);

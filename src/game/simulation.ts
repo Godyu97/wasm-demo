@@ -58,6 +58,11 @@ export const enum Signal {
   Launch = 32768,
   Apex = 65536,
   DriftBoost = 131072,
+  Shift = 262144,
+  LandBoost = 524288,
+  NearMiss = 1048576,
+  Clash = 2097152,
+  KoBounty = 4194304,
 }
 export const enum Control {
   Left = 1,
@@ -84,6 +89,12 @@ export const colors = [
   "#ff285c",
   "#13fadb",
 ];
+
+const BANK_GAIN = [16, 12, 20, 15, 14, 13, 11];
+export function bankAngle(trackId: number, curve: number) {
+  const gain = BANK_GAIN[Math.min(6, Math.max(0, trackId))];
+  return Math.max(-0.22, Math.min(0.22, -curve * gain));
+}
 
 export class Road {
   constructor(
@@ -114,6 +125,15 @@ export class Road {
       this.sample(s, 1) + y,
       this.sample(s, 2) + x * this.sample(s, 3),
     );
+  }
+  bank(trackId: number, s: number) {
+    return bankAngle(trackId, this.sample(s, 6));
+  }
+  bankedPoint(trackId: number, s: number, x = 0, y = 0, out = new Vector3()) {
+    const b = this.bank(trackId, s);
+    const cb = Math.cos(b),
+      sb = Math.sin(b);
+    return this.point(s, x * cb - y * sb, x * sb + y * cb, out);
   }
   yaw(s: number) {
     return Math.atan2(-this.sample(s, 3), -this.sample(s, 4));
@@ -166,6 +186,7 @@ export class Simulation {
     );
   }
   solo = false;
+  trackId = 0;
   gates: { s: number; x: number; radius: number }[] = [];
   get turnSpeed() {
     return this.race.turn_speed();
@@ -214,6 +235,7 @@ export class Simulation {
     this.race.axes(steer, gas, brake);
   }
   configure(track: number, weapon: number, level = 0, laps = 1, solo = false, tune = 0) {
+    this.trackId = track;
     this.race.configure(track, weapon);
     this.solo = solo;
     this.race.setup(tune);

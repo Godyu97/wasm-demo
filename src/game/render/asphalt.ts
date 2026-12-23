@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { Artwork } from "./art";
 import { random, texture, TAU } from "./geometry";
+import { ATMOSPHERES } from "./horizon";
 
 // A tile covers the full carriageway. R = wear, G = roughness, B = road paint.
 // The finer aggregate and its normals repeat independently of the markings.
@@ -76,20 +77,6 @@ function roadMask() {
       }
       ctx.stroke();
     }
-    // Pairs of long braking marks, with the same finish as the worn driving line.
-    for (let j = 0; j < 7; j++) {
-      const x = rng() * 880 + 50,
-        y = rng() * 600,
-        bend = rng() * 90 - 45;
-      for (const u of [x, x + 11]) {
-        ctx.lineWidth = 4 + rng() * 3;
-        ctx.strokeStyle = "#10100042";
-        ctx.beginPath();
-        ctx.moveTo(u, y);
-        ctx.quadraticCurveTo(u, y + 160, u + bend, y + 310);
-        ctx.stroke();
-      }
-    }
   });
   mask.colorSpace = T.NoColorSpace;
   mask.wrapT = T.RepeatWrapping;
@@ -97,26 +84,41 @@ function roadMask() {
   return mask;
 }
 
-export function asphalt(id: number, art: Artwork) {
+export function asphalt(id: number, art: Artwork, roadLength: number, roadWidth: number) {
+  const atm = ATMOSPHERES[id] ?? ATMOSPHERES[0];
+  const sunDir = new T.Vector3(...atm.sunDir).normalize();
   const material = new T.MeshStandardMaterial({
     map: art.map("asphalt", 4, 6),
     normalMap: art.map("asphalt-normal", 4, 6),
     normalScale: new T.Vector2(0.32, 0.32),
     roughnessMap: roadMask(),
-    roughness: id === 1 ? 0.83 : 1,
-    metalness: id === 2 ? 0.38 : 0,
+    roughness: id === 1 || id === 5 ? 0.78 : id === 3 ? 0.96 : 0.92,
+    metalness: id === 2 ? 0.42 : id === 6 ? 0.08 : 0,
   });
   const reflection = { value: 2 };
-  const lights = new T.DataTexture(new Uint8Array(128 * 32 * 4), 32, 128);
-  lights.magFilter = lights.minFilter = T.LinearFilter;
-  const origin = { value: 0 };
+  const playerS = { value: 0 };
+  const bikeLightPos = { value: Array.from({ length: 8 }, () => new T.Vector4(0.5, 0, 0, 0)) };
+  const bikeLightAttr = { value: Array.from({ length: 8 }, () => new T.Vector4(0, 0, 0, 0)) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.tier = reflection;
-    shader.uniforms.roadLights = { value: lights };
-    shader.uniforms.origin = origin;
     shader.uniforms.route = { value: id };
+    shader.uniforms.roadLength = { value: roadLength };
+    shader.uniforms.roadWidth = { value: roadWidth };
+    shader.uniforms.playerS = playerS;
+    shader.uniforms.bikeLightPos = bikeLightPos;
+    shader.uniforms.bikeLightAttr = bikeLightAttr;
+    shader.uniforms.asphaltTint = { value: new T.Vector3(...atm.asphaltTint) };
+    shader.uniforms.wetness = { value: atm.wetness };
+    shader.uniforms.railLeftColor = { value: new T.Vector3(...atm.railLeft) };
+    shader.uniforms.railRightColor = { value: new T.Vector3(...atm.railRight) };
+    shader.uniforms.sunDir = { value: sunDir };
+    shader.uniforms.sunColor = { value: new T.Vector3(...atm.sunColor) };
+    shader.uniforms.sunPower = { value: atm.sunPower };
     shader.fragmentShader =
-      "uniform float tier,origin,route;uniform sampler2D roadLights;\n" +
+      `uniform float tier,route,roadLength,roadWidth,playerS,wetness,sunPower;
+      uniform vec3 asphaltTint,railLeftColor,railRightColor,sunDir,sunColor;
+      uniform vec4 bikeLightPos[8];
+      uniform vec4 bikeLightAttr[8];\n` +
       shader.fragmentShader
         .replace(
           "#include <map_fragment>",
@@ -124,36 +126,88 @@ export function asphalt(id: number, art: Artwork) {
           #include <map_fragment>
           vec2 p=vRoughnessMapUv;
           vec3 mask=texture2D(roughnessMap,p).rgb;
-          diffuseColor.rgb*=vec3(.54,.71,.99)*mask.r;
+          diffuseColor.rgb*=asphaltTint*mask.r;
           vec3 stripe=p.x<.1 ? vec3(1.,.57,.04) : vec3(.85,.86,.94);
           diffuseColor.rgb=mix(diffuseColor.rgb,stripe,mask.b);
+          if(route==6.){
+            float joint=step(.968,fract(p.y*(roadLength/120.)/18.));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.24,.23,.26),joint*.65);
+          }
         `,
         )
-        .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughness * mask.g;")
+        .replace(
+          "#include <roughnessmap_fragment>",
+          "float roughnessFactor = clamp(roughness * mix(mask.g, mask.g * .68, clamp(wetness - 1., 0., .5)), .06, 1.);",
+        )
         .replace(
           "#include <opaque_fragment>",
           `
           vec3 viewDir=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
           float u=p.x+.075*normal.x;
-          float gloss=pow(1.-roughnessFactor,2.5);
-          float along=mod(p.y-origin,120.)/3.;
-          if(tier>1.5 && along<1.){
-            vec3 lightField=texture2D(roadLights,vec2(u,along)).rgb;
-            outgoingLight*=1.-lightField.g;
-            outgoingLight+=vec3(lightField.r,.018*lightField.r,lightField.b)*gloss*1.72;
+          float gloss=pow(1.-roughnessFactor,2.5)*wetness;
+          float fragS=p.y*(roadLength/120.);
+          float fragDeltaS=mod(fragS-playerS+roadLength*.5,roadLength)-roadLength*.5;
+          float shadowAcc=0.;
+          vec3 lightAcc=vec3(0.);
+          for(int i=0;i<8;i++){
+            vec4 bPos=bikeLightPos[i];
+            if(bPos.w<.5) continue;
+            if(i>0 && tier<.5) continue;
+            float dz=fragDeltaS-bPos.y;
+            float dxRaw=(p.x-bPos.x)*roadWidth;
+            if(dz<-16. || dz>34. || abs(dxRaw)>7.5) continue;
+            float dx=(u-bPos.x)*roadWidth;
+            vec4 bAttr=bikeLightAttr[i];
+            float hFade=exp(-bPos.z*.45);
+            float alive=1.-.65*bAttr.z;
+            float ao=exp(-(dxRaw*dxRaw*2.3+dz*dz*.52))*exp(-bPos.z*1.45)*(1.-.45*bAttr.z);
+            shadowAcc=max(shadowAcc,ao*.64);
+            if(dz>-.4 && dz<34.){
+              float fwd=smoothstep(-.3,1.35,dz);
+              float fz=max(dz,0.);
+              float coneW=.5+fz*.145;
+              float lat=dx/coneW;
+              float core=exp(-lat*lat*3.8)*exp(-fz*.095);
+              float spill=exp(-lat*lat*1.15)*exp(-fz*.052);
+              float head=fwd*(core*.98+spill*.34)*bAttr.w*hFade;
+              lightAcc+=vec3(1.,.92,.78)*head*(.26+.92*gloss);
+            }
+            if(dz<.5 && dz>-16.){
+              float back=smoothstep(.4,-.7,dz);
+              float bz=max(-dz-.55,0.);
+              float brakeGain=1.+bAttr.y*1.45;
+              float tailDecay=mix(.27,.15,bAttr.y);
+              float streakW=.4+bz*.065;
+              float tailCore=exp(-(dx*dx)/(streakW*streakW))*exp(-bz*tailDecay);
+              float tailSpec=exp(-(dx*dx)*1.95)*exp(-bz*(tailDecay*.68))*gloss;
+              float tail=back*(tailCore*.36+tailSpec*1.42)*brakeGain*hFade*alive;
+              lightAcc+=vec3(1.,.035,.045)*tail;
+            }
+            if(bAttr.x>.01 && dz>-9. && dz<2.2){
+              float uGlow=exp(-(dx*dx*1.35+(dz+1.05)*(dz+1.05)*.22))*bAttr.x*hFade;
+              float trail=smoothstep(.6,-1.2,dz)*exp(-(dx*dx*2.5+max(-dz-.8,0.)*.44))*bAttr.x*hFade;
+              vec3 nitroCol=mix(vec3(.04,.88,1.),vec3(1.,.78,.22),smoothstep(.25,.85,uGlow));
+              lightAcc+=nitroCol*(uGlow*(.45+1.3*gloss)+trail*(.3+1.15*gloss));
+            }
           }
+          outgoingLight*=1.-shadowAcc;
+          outgoingLight+=lightAcc;
           float breakup=.48+.52*pow(abs(sin(p.y*4.71+normal.x*12.)),3.);
-          vec3 left=vec3(.006,.53,.95)*exp(-12.*abs(u-.135));
-          vec3 right=(route==2. ? vec3(.21,.25,1.) : route==1. ? vec3(.97,.012,.18) : vec3(.65,.037,.15))*exp(-13.*abs(u-.86));
-          outgoingLight+=min(1.,tier)*gloss*(left+right)*breakup*1.8;
-          if(route==0.){
-            float streak=dot(normalize(viewDir.xz),normalize(vec2(.48,1.)));
-            outgoingLight+=vec3(1.75,.42,.19)*pow(max(0.,streak),29.)*pow(1.-abs(viewDir.y),3.)*gloss;
-          } else if(route==2.){
-            outgoingLight+=vec3(.008,.13,.23)*(.13+step(.98,fract(p.y*4.)));
+          float shoulderPulse=route==4. ? (.18+.82*pow(.5+.5*cos((fragS-19.)*6.283185/29.),4.)) : breakup;
+          vec3 left=railLeftColor*exp(-12.*abs(u-.135));
+          vec3 right=railRightColor*exp(-13.*abs(u-.86));
+          outgoingLight+=min(1.,tier)*gloss*(left+right)*shoulderPulse*1.65;
+          float streak=dot(normalize(viewDir.xz),normalize(-sunDir.xz));
+          outgoingLight+=sunColor*pow(max(0.,streak),sunPower)*pow(1.-abs(viewDir.y),3.)*gloss;
+          if(route==2.){
+            vec3 gridCol=mix(vec3(.02,.18,.34),vec3(.18,.08,.36),step(.5,fract(p.y*.5)));
+            outgoingLight+=gridCol*(.14+step(.978,fract(p.y*4.))*.95);
+          } else if(route==6.){
+            float deckJoint=step(.968,fract(fragS/18.));
+            outgoingLight+=vec3(.32,.22,.11)*deckJoint*gloss*.8;
           }
           #include <opaque_fragment>`,
         );
   };
-  return { material, lights, reflection, origin };
+  return { material, reflection, playerS, bikeLightPos, bikeLightAttr };
 }

@@ -173,6 +173,7 @@ export function particles() {
     const speed = sim.now[base + F.Speed];
     const lean = sim.now[base + F.Lean];
     const slip = sim.now[base + F.Slip];
+    const events = sim.now[base + F.Events];
     const at = bike.root;
     const grounded = bike.contact.position.y > -0.06;
     if (touchdown > 0.3) {
@@ -181,7 +182,55 @@ export function particles() {
         spark(at, speed, 0, touchdown * 0.4, false);
       }
     }
-    if (sim.now[base + F.Events] & Signal.Shock) {
+    if (events & Signal.LandBoost) {
+      origin.set(0, 0.18, 0.6);
+      at.localToWorld(origin);
+      const flash = spawn(Kind.Flash, 0.16, 2.0);
+      flash.shade.setRGB(1.8, 4.9, 5.6);
+      flash.velocity.set(0, 0.3, -speed * 0.8).applyQuaternion(at.quaternion);
+      const ringCount = 10 + tier * 5;
+      for (let j = 0; j < ringCount; j++) {
+        const a = (j / ringCount) * Math.PI * 2;
+        const p = spawn(Kind.Spark, 0.18 + rnd() * 0.22, 0.009 + rnd() * 0.01);
+        p.velocity
+          .set(Math.cos(a) * (4 + rnd() * 5), 1.6 + rnd() * 3.5, Math.sin(a) * 3 - speed * 0.65)
+          .applyQuaternion(at.quaternion);
+        p.ground = at.position.y + 0.035;
+        p.shade.setRGB(1.5 + rnd() * 3.5, 4.4 + rnd() * 1.4, 5.2);
+        if (j % 2 === 0) spray(at, speed, 0.7);
+      }
+    }
+    if (events & Signal.Clash) {
+      origin.set((sim.now[base + F.Side] || 1) * 0.65, 0.92, 0);
+      at.localToWorld(origin);
+      const flash = spawn(Kind.Flash, 0.14, 2.25);
+      flash.shade.setRGB(6.2, 5.5, 2.9);
+      flash.velocity.set(0, 0.2, -speed * 0.85).applyQuaternion(at.quaternion);
+      for (let j = 0; j < 14 + tier * 8; j++) {
+        const p = spawn(Kind.Spark, 0.14 + rnd() * 0.24, 0.008 + rnd() * 0.012);
+        p.velocity
+          .set((rnd() - 0.5) * 20, 2 + rnd() * 9, -speed * (0.48 + rnd() * 0.42))
+          .applyQuaternion(at.quaternion);
+        p.ground = at.position.y + 0.035;
+        p.shade.setRGB(6.5, 5.6 + rnd() * 1.2, 2.8 + rnd() * 1.8);
+      }
+    }
+    if (events & Signal.Shift) {
+      for (const nozzle of bike.exhaust.children) {
+        nozzle.getWorldPosition(origin);
+        const pop = spawn(Kind.Flash, 0.075, 0.58);
+        pop.shade.setRGB(4.8, 2.4, 0.65);
+        pop.velocity.set(0, 0, 2 - speed * 0.85).applyQuaternion(at.quaternion);
+        for (let j = 0; j < 2 + tier; j++) {
+          const p = spawn(Kind.Gas, 0.065 + rnd() * 0.04, 0.006 + rnd() * 0.007);
+          p.velocity
+            .set((rnd() - 0.5) * 5, (rnd() - 0.5) * 3.5, 5 - speed * 0.35)
+            .applyQuaternion(at.quaternion);
+          p.shade.setRGB(5.2, 2.1 + rnd() * 1.4, 0.45);
+        }
+      }
+    }
+    if (events & Signal.Shock) {
       ring.position.copy(at.position);
       ring.position.y += 0.6;
       wave = 0.48;
@@ -197,18 +246,25 @@ export function particles() {
       const s = sim.value(F.Distance, i);
       const side = Math.sign(sim.now[base + F.Offset]);
       const road = sim.road;
-      road.point(s, side * (road.width + 0.55), 0.75, origin);
-      rail.setFromEuler(railAngles.set(road.sample(s, 5), road.yaw(s), 0));
+      road.bankedPoint(sim.trackId, s, side * (road.width + 0.55), 0.75, origin);
+      rail.setFromEuler(railAngles.set(road.sample(s, 5), road.yaw(s), road.bank(sim.trackId, s)));
       if (Math.abs(sim.now[base + F.Offset]) < road.width - 0.53) scrape[i] = 0;
       else for (let j = 0; j < samples * 3; j++) spark(at, speed, side, 0.7, true);
       scrape[i] -= dt;
     }
     if (hit) burst(at, speed, hit, tier);
     for (let j = 0; j < samples; j++) {
-      if (grounded && Math.abs(lean) > 0.73 && slip > 0.51) {
-        origin.set(-Math.sign(lean) * 0.39, 0.06, 0.05);
+      // Titanium knee-down sparks at extreme grounded lean (|lean| > 0.68).
+      if (grounded && !sim.now[base + F.Crash] && Math.abs(lean) > 0.68 && speed > 18) {
+        const inside = -Math.sign(lean);
+        origin.set(inside * 0.46, 0.12, 0.04);
         at.localToWorld(origin);
-        spark(at, speed, 0, 0.42, false);
+        const p = spawn(Kind.Spark, 0.11 + rnd() * 0.2, 0.006 + rnd() * 0.009);
+        p.velocity
+          .set(inside * (1.2 + rnd() * 4.5), 0.6 + rnd() * 3.8, 2 - speed * (0.46 + rnd() * 0.42))
+          .applyQuaternion(at.quaternion);
+        p.ground = at.position.y + 0.03;
+        p.shade.setRGB(6.4 + rnd() * 2.2, 5.1 + rnd() * 1.4, 2.4 + rnd() * 1.6);
       }
       if (bike.exhaust.visible && (!i || tier > 0)) {
         for (const nozzle of bike.exhaust.children) {

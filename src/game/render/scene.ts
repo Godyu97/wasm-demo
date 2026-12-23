@@ -7,7 +7,7 @@ import { horizon } from "./horizon";
 import { coast } from "./coast";
 import { finishes } from "./motorcycle";
 import { racer } from "./rider";
-import { Lens, pickups, ribbons, slipstream } from "./effects";
+import { Lens, pickups, ribbons, skidMarks, slipstream } from "./effects";
 import { racingLine, paceBike } from "./line";
 import { chaseCamera } from "./chase";
 import { contact, particles, type Contact } from "./impact";
@@ -29,8 +29,9 @@ export function buildScene(
   );
   const nodes = bikes.map((b) => b.root);
   const trails = ribbons();
+  const skids = skidMarks();
   const wind = slipstream(lens);
-  scene.add(trails.mesh, wind);
+  scene.add(trails.mesh, skids.mesh, wind);
   const fx = particles(),
     items = pickups(sim);
   scene.add(world.root, items.root, fx.root, ...nodes);
@@ -67,6 +68,7 @@ export function buildScene(
       chase.reset();
       fx.reset();
       trails.reset();
+      skids.reset();
       session.resetView = false;
     }
     const step = racing ? Math.max(0, elapsed - lastTime) : 0;
@@ -93,6 +95,7 @@ export function buildScene(
     world.gantry.visible = !podium;
     wind.visible = lens.speed.value > 0.25 || lens.nitro.value > 0.01;
     wind.count = 42 + 30 * session.tier;
+    lens.blurScale.value = [0, 0.5, 1, 1][session.tier] ?? 1;
     distant.count = 0;
     for (let i = 0; i < bikes.length; i++) {
       if (i && (sim.solo || podium || state[HEADER + STRIDE * i + F.Finish])) {
@@ -103,11 +106,16 @@ export function buildScene(
       const cutoff = 42 + session.tier * 22;
       if (i && d >= cutoff && d < 210) {
         sim.pose(i, nodes[i].position, nodes[i].quaternion);
+        const rDist = sim.value(F.Distance, i);
+        const rOff = sim.value(F.Offset, i);
+        const rBank = road.bank(sim.trackId, rDist);
+        nodes[i].position.y += rOff * Math.sin(rBank);
         nodes[i].updateMatrix();
         distant.setMatrixAt(distant.count++, nodes[i].matrix);
       }
       nodes[i].visible = i === 0 || (d >= -3.65 && d < cutoff);
-      if (nodes[i].visible) bikes[i].update(sim, step, time, i ? 0 : lens.burst.value);
+      if (nodes[i].visible)
+        bikes[i].update(sim, step, time, i ? 0 : lens.burst.value, i ? 0 : touchdown);
     }
     distant.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < bikes.length; i++) {
@@ -143,10 +151,11 @@ export function buildScene(
       );
     }
     trails.flush();
+    skids.update(sim, bikes, time);
     sync?.();
     if (podium && ghost) ghost.mesh.visible = false;
     else ghost?.update(elapsed, s);
-    line.update(s, session.profile.guide);
+    line.update(s, session.profile.guide, step);
     sky.update(camera, time);
     world.update(s, session.tier, time, sim);
     if (!sim.solo) items.update(time);

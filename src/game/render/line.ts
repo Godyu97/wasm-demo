@@ -1,14 +1,55 @@
 import * as T from "three";
 import type { Session } from "../session";
-import { Field as F, type Simulation } from "../simulation";
+import { Field as F, HEADER, Signal, type Simulation } from "../simulation";
 import { reference } from "../progress";
-import { Parts, Triangles, texture } from "./geometry";
+import { Parts, Triangles } from "./geometry";
 import type { racer } from "./rider";
 
-// A single mesh follows the elevation and curvature of the road. Distance is
+function gateArchGeometry() {
+  const frame = new Parts();
+  const dark = 0x1b2030,
+    steel = 0x5c6d82;
+  for (const d of [-1, 1]) {
+    // Swept angled side pylon + base footing + outer wing fin
+    frame.box([d * 2.18, 0.14, 0], [0.46, 0.28, 0.62], dark);
+    frame.rod([d * 2.18, 0.16, 0], [d * 2.02, 2.75, 0], 0.14, dark, 0.11, 6);
+    frame.rod([d * 2.02, 2.75, 0], [d * 1.15, 3.42, 0], 0.12, steel, 0.1, 6);
+    frame.box([d * 2.34, 1.55, 0], [0.16, 1.25, 0.28], steel, [0, 0, d * 0.08]);
+  }
+  // Top chevron header beam
+  frame.rod([-1.18, 3.4, 0], [0, 3.74, 0], 0.11, dark, 0.12, 6);
+  frame.rod([1.18, 3.4, 0], [0, 3.74, 0], 0.11, dark, 0.12, 6);
+  const tmp = new T.MeshBasicMaterial();
+  const geo = frame.mesh(tmp).geometry;
+  tmp.dispose();
+  return geo;
+}
+
+function gateStripGeometry() {
+  const glow = new Parts();
+  const c = 0xffffff;
+  for (const d of [-1, 1]) {
+    // Inner luminous strip along each pylon + shoulder bar
+    glow.rod([d * 2.0, 0.2, 0], [d * 1.86, 2.66, 0], 0.052, c, 0.048, 6);
+    glow.rod([d * 1.86, 2.66, 0], [d * 1.08, 3.24, 0], 0.052, c, 0.048, 6);
+    // Double chevron fins at the apex
+    glow.rod([d * 0.92, 3.28, 0], [0, 3.56, 0], 0.056, c, 0.056, 6);
+    glow.rod([d * 0.62, 2.94, 0], [0, 3.18, 0], 0.042, c, 0.042, 6);
+    // Side energy notches
+    for (let j = 0; j < 4; j++) {
+      glow.box([d * 2.24, 0.62 + j * 0.48, 0], [0.06, 0.16, 0.16], c);
+    }
+  }
+  const tmp = new T.MeshBasicMaterial();
+  const geo = glow.mesh(tmp).geometry;
+  tmp.dispose();
+  return geo;
+}
+
+// A single mesh follows the elevation, banking and curvature of the road. Distance is
 // stored in the UVs so the shader can look ahead across the lap seam.
 export function racingLine(sim: Simulation) {
-  const { road, gates } = sim;
+  const { road, gates, trackId } = sim;
   const group = new T.Group(),
     track = new Triangles();
   const originM = { value: 0 },
@@ -55,7 +96,7 @@ export function racingLine(sim: Simulation) {
   const edge = (i: number, side: number) => {
     let x = 0;
     for (let k = -9; k <= 9; k++) x += offsets[(i + k + road.count) % road.count] / 19;
-    return road.point((i * road.length) / road.count, x + side * 0.55, 0.046);
+    return road.bankedPoint(trackId, (i * road.length) / road.count, x + side * 0.55, 0.046);
   };
   for (let i = 0; i < road.count; i++) {
     const a = (i * road.length) / road.count,
@@ -76,58 +117,39 @@ export function racingLine(sim: Simulation) {
   const guide = track.mesh(paint);
   group.add(guide);
 
-  const portal = texture(768, 512, (c) => {
-    c.shadowColor = "#00ffd9";
-    c.lineJoin = "round";
-    for (const side of [1, -1]) {
-      c.save();
-      c.translate(384, 0);
-      c.scale(side, 1);
-      const gradient = c.createLinearGradient(0, 86, 0, 512);
-      gradient.addColorStop(0, "#04fee500");
-      gradient.addColorStop(1, "#15fedf58");
-      c.fillStyle = gradient;
-      c.fillRect(0, 86, 279, 426);
-      c.shadowBlur = 19;
-      for (const w of [18, 6]) {
-        c.strokeStyle = w === 6 ? "#edfffa" : "#00e8c2";
-        c.lineWidth = w;
-        c.beginPath();
-        c.moveTo(278, 512);
-        c.lineTo(278, 149);
-        c.lineTo(218, 89);
-        c.lineTo(82, 89);
-        c.stroke();
-      }
-      c.fillStyle = "#90fff2";
-      for (let j = 0; j < 5; j++) c.fillRect(298, 405 + j * 23, 13, 11);
-      c.restore();
-    }
-    for (const y of [63, 96]) {
-      c.beginPath();
-      c.moveTo(335, y + 12);
-      c.lineTo(384, y - 12);
-      c.lineTo(433, y + 12);
-      c.lineWidth = 15;
-      c.strokeStyle = "#fff";
-      c.stroke();
-    }
+  // 3D Instanced Boost Gates: 2 draw calls total (metallic chevron arch + emissive strips).
+  const capacity = Math.max(1, gates.length);
+  const archMat = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.34,
+    metalness: 0.72,
   });
-  const mat = new T.MeshBasicMaterial({
-    map: portal,
+  const stripMat = new T.MeshBasicMaterial({
+    color: new T.Color(1.4, 2.8, 2.5),
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.92,
+    blending: T.AdditiveBlending,
     depthWrite: false,
-    fog: false,
-    color: new T.Color(1.2, 2.3, 2.1),
   });
-  const posts = gates.map(({ s, x, radius }) => {
-    const mesh = new T.Mesh(new T.PlaneGeometry((radius * 768) / 278, 3.52), mat);
-    road.point(s, x, 1.72, mesh.position);
-    mesh.rotation.y = road.yaw(s);
-    group.add(mesh);
-    return mesh;
-  });
+  const archMesh = new T.InstancedMesh(gateArchGeometry(), archMat, capacity);
+  const stripMesh = new T.InstancedMesh(gateStripGeometry(), stripMat, capacity);
+  archMesh.frustumCulled = stripMesh.frustumCulled = false;
+  archMesh.count = stripMesh.count = 0;
+  const baseGlow = new T.Color(0.28, 1.0, 0.92);
+  const surgeGlow = new T.Color(2.6, 3.0, 2.9);
+  const curGlow = new T.Color();
+  stripMesh.setColorAt(0, baseGlow);
+  group.add(archMesh, stripMesh);
+
+  const gatePos = gates.map(({ s, x }) => road.bankedPoint(trackId, s, x, 0));
+  const gateRot = gates.map(
+    ({ s }) => new T.Euler(road.sample(s, 5), road.yaw(s), road.bank(trackId, s), "YXZ"),
+  );
+  const gateWidth = gates.map(({ radius }) => Math.max(0.75, radius / 2.05));
+  const pulse = new Float32Array(gates.length);
+  const prevDelta = new Float32Array(gates.length).fill(999);
+  const dummy = new T.Object3D();
+
   const pads = new Triangles(),
     mint = new T.Color(0.03, 2.7, 2);
   for (const { s, x, radius } of gates) {
@@ -136,26 +158,61 @@ export function racingLine(sim: Simulation) {
       for (const dir of [-1, 1]) {
         const tip = x + dir * (radius - 0.2);
         pads.quad(
-          road.point(a, x, 0.065),
-          road.point(a - 0.83, tip, 0.065),
-          road.point(a - 1.26, tip, 0.065),
-          road.point(a - 0.43, x, 0.065),
+          road.bankedPoint(trackId, a, x, 0.065),
+          road.bankedPoint(trackId, a - 0.83, tip, 0.065),
+          road.bankedPoint(trackId, a - 1.26, tip, 0.065),
+          road.bankedPoint(trackId, a - 0.43, x, 0.065),
           mint,
         );
       }
     }
   }
   group.add(pads.mesh(new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })));
+
   return {
     group,
-    update(distance: number, enabled: boolean) {
+    update(distance: number, enabled: boolean, dt = 0.016) {
       guide.visible = enabled;
       originM.value = distance;
       velocity.value = sim.value(F.Speed);
-      posts.forEach((mesh, i) => {
-        const d = road.delta(distance, gates[i].s);
-        mesh.visible = d > -0.5 && d < 180;
-      });
+      const hitGate = !!(sim.now[HEADER + F.Events] & Signal.Gate);
+      const playerX = sim.value(F.Offset);
+      let count = 0;
+      for (let i = 0; i < gates.length; i++) {
+        const g = gates[i];
+        const d = road.delta(distance, g.s);
+        if (
+          (prevDelta[i] > 0 && prevDelta[i] < 18 && d <= 0 && Math.abs(playerX - g.x) < g.radius + 1.5) ||
+          (hitGate && Math.abs(d) < 7)
+        ) {
+          pulse[i] = 1;
+        }
+        prevDelta[i] = d;
+        if (pulse[i] > 0) pulse[i] = Math.max(0, pulse[i] - dt * 2.1);
+        const p = pulse[i];
+        if (d <= -10 || d >= 185) continue;
+        dummy.position.copy(gatePos[i]);
+        dummy.rotation.copy(gateRot[i]);
+        const w = gateWidth[i];
+        dummy.scale.set(w, 1, 1);
+        dummy.updateMatrix();
+        archMesh.setMatrixAt(count, dummy.matrix);
+        // Expand and surge-fade emissive strips when crossed
+        const expand = p > 0 ? 1 + (1 - p) * 0.52 : 1;
+        dummy.scale.set(w * expand, expand, 1 + p * 0.6);
+        dummy.updateMatrix();
+        stripMesh.setMatrixAt(count, dummy.matrix);
+        if (p > 0) {
+          curGlow.copy(baseGlow).lerp(surgeGlow, p).multiplyScalar(0.3 + 0.7 * p);
+        } else {
+          curGlow.copy(baseGlow);
+        }
+        stripMesh.setColorAt(count, curGlow);
+        count++;
+      }
+      archMesh.count = stripMesh.count = count;
+      archMesh.instanceMatrix.needsUpdate = stripMesh.instanceMatrix.needsUpdate = true;
+      if (count > 0) stripMesh.instanceColor!.needsUpdate = true;
     },
   };
 }
@@ -206,8 +263,11 @@ export function paceBike(s: Session, model: ReturnType<typeof racer>) {
       if (delta < 0.65) return;
       mesh.visible = true;
       const road = s.sim.road;
-      road.point(d, x, ref(4) / 100, mesh.position);
-      mesh.rotation.set(road.sample(d, 5), road.yaw(d), ref(3) / 1000, "YXZ");
+      const flight = ref(4) / 100;
+      const groundBlend = 1 - T.MathUtils.smoothstep(flight, 0, 0.9);
+      const bank = road.bank(s.sim.trackId, d) * groundBlend;
+      road.bankedPoint(s.sim.trackId, d, x, flight, mesh.position);
+      mesh.rotation.set(road.sample(d, 5), road.yaw(d), ref(3) / 1000 + bank * 0.55, "YXZ");
       material.uniforms.fade.value = T.MathUtils.smoothstep(delta, 0.65, 2);
     },
   };

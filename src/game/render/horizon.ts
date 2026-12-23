@@ -2,7 +2,193 @@ import * as T from "three";
 import type { Artwork } from "./art";
 import { random } from "./geometry";
 
-const sun = new T.Vector3(-0.48, 0.126, -1).normalize();
+export type AtmosphereProfile = {
+  sunDir: [number, number, number];
+  rimDir: [number, number, number];
+  keyColor: number;
+  keyIntensity: number;
+  rimColor: number;
+  rimIntensity: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiIntensity: number;
+  hazeColor: number;
+  fogColor: number;
+  fogDensity: number;
+  zenith: number;
+  envIntensity: number;
+  asphaltTint: [number, number, number];
+  wetness: number;
+  railLeft: [number, number, number];
+  railRight: [number, number, number];
+  sunColor: [number, number, number];
+  sunPower: number;
+};
+
+export const ATMOSPHERES: AtmosphereProfile[] = [
+  // 0: Pacific Coast — coral dusk sun streak, warm wet asphalt, cyan/coral rail glint
+  {
+    sunDir: [-0.48, 0.126, -1],
+    rimDir: [0.55, 0.56, 0.38],
+    keyColor: 0xffad79,
+    keyIntensity: 2.25,
+    rimColor: 0x9abbff,
+    rimIntensity: 1.5,
+    hemiSky: 0xd8c5ff,
+    hemiGround: 0x5c3b55,
+    hemiIntensity: 1.15,
+    hazeColor: 0x925177,
+    fogColor: 0x925177,
+    fogDensity: 0.0048,
+    zenith: 0,
+    envIntensity: 0.72,
+    asphaltTint: [0.74, 0.72, 0.86],
+    wetness: 1.0,
+    railLeft: [0.01, 0.52, 0.92],
+    railRight: [0.95, 0.24, 0.18],
+    sunColor: [1.85, 0.46, 0.2],
+    sunPower: 28,
+  },
+  // 1: Neo-Kowloon — rain-slick dark blue-hour puddles, vivid cyan/hot-pink neon
+  {
+    sunDir: [-0.35, 0.28, -0.88],
+    rimDir: [0.62, 0.48, 0.32],
+    keyColor: 0xff528d,
+    keyIntensity: 1.95,
+    rimColor: 0x56dcff,
+    rimIntensity: 1.72,
+    hemiSky: 0x5272b8,
+    hemiGround: 0x1c1632,
+    hemiIntensity: 1.02,
+    hazeColor: 0x293963,
+    fogColor: 0x233058,
+    fogDensity: 0.0076,
+    zenith: 0,
+    envIntensity: 1.18,
+    asphaltTint: [0.44, 0.58, 0.92],
+    wetness: 1.32,
+    railLeft: [0.02, 0.78, 1.0],
+    railRight: [1.0, 0.04, 0.34],
+    sunColor: [0.22, 0.48, 0.95],
+    sunPower: 22,
+  },
+  // 2: Orbital Spire — metallic titanium deck, cool lunar rim, cyan/violet pulse grid
+  {
+    sunDir: [-0.54, 0.2, -1],
+    rimDir: [0.58, 0.65, 0.25],
+    keyColor: 0xbfefff,
+    keyIntensity: 1.5,
+    rimColor: 0xc68eff,
+    rimIntensity: 1.68,
+    hemiSky: 0x8fb8ff,
+    hemiGround: 0x201e46,
+    hemiIntensity: 1.08,
+    hazeColor: 0x344186,
+    fogColor: 0x2f3b7d,
+    fogDensity: 0.0046,
+    zenith: 0,
+    envIntensity: 1.24,
+    asphaltTint: [0.56, 0.68, 0.96],
+    wetness: 1.05,
+    railLeft: [0.06, 0.72, 1.0],
+    railRight: [0.48, 0.22, 1.0],
+    sunColor: [0.55, 0.78, 1.4],
+    sunPower: 34,
+  },
+  // 3: Mount Fuji — sakura dawn warm tarmac, soft pink-gold sun sheen, NO neon rail glow
+  {
+    sunDir: [0.42, 0.18, -0.88],
+    rimDir: [-0.48, 0.54, 0.44],
+    keyColor: 0xffb89c,
+    keyIntensity: 2.45,
+    rimColor: 0x96c8ff,
+    rimIntensity: 1.42,
+    hemiSky: 0xffd8e2,
+    hemiGround: 0x5a4654,
+    hemiIntensity: 1.25,
+    hazeColor: 0xb287a2,
+    fogColor: 0x594d78,
+    fogDensity: 0.0044,
+    zenith: 0x4d74ba,
+    envIntensity: 1.12,
+    asphaltTint: [0.84, 0.76, 0.78],
+    wetness: 0.62,
+    railLeft: [0, 0, 0],
+    railRight: [0, 0, 0],
+    sunColor: [1.55, 0.78, 0.58],
+    sunPower: 18,
+  },
+  // 4: Li River — jade-mist damp stone-asphalt, warm amber lantern pools, NO neon rail glow
+  {
+    sunDir: [0.28, 0.32, -0.9],
+    rimDir: [-0.52, 0.58, 0.36],
+    keyColor: 0xffedc3,
+    keyIntensity: 2.2,
+    rimColor: 0x7ef5de,
+    rimIntensity: 1.44,
+    hemiSky: 0xbcece2,
+    hemiGround: 0x37544c,
+    hemiIntensity: 1.22,
+    hazeColor: 0x95c8bd,
+    fogColor: 0x588b82,
+    fogDensity: 0.0048,
+    zenith: 0x398eb0,
+    envIntensity: 1.1,
+    asphaltTint: [0.64, 0.78, 0.73],
+    wetness: 0.95,
+    railLeft: [0.95, 0.44, 0.08],
+    railRight: [0.95, 0.44, 0.08],
+    sunColor: [1.1, 0.98, 0.72],
+    sunPower: 20,
+  },
+  // 5: The Bund — mirror-wet night boulevard reflecting hot-pink & electric-cyan skyline glare
+  {
+    sunDir: [-0.32, 0.24, -0.92],
+    rimDir: [0.56, 0.52, 0.38],
+    keyColor: 0xff60b0,
+    keyIntensity: 2.15,
+    rimColor: 0x60ddff,
+    rimIntensity: 1.7,
+    hemiSky: 0x7682cc,
+    hemiGround: 0x22183a,
+    hemiIntensity: 1.06,
+    hazeColor: 0x383576,
+    fogColor: 0x383576,
+    fogDensity: 0.0038,
+    zenith: 0x091033,
+    envIntensity: 1.25,
+    asphaltTint: [0.46, 0.54, 0.84],
+    wetness: 1.38,
+    railLeft: [0.03, 0.78, 1.0],
+    railRight: [1.0, 0.08, 0.44],
+    sunColor: [0.95, 0.28, 0.65],
+    sunPower: 24,
+  },
+  // 6: Brooklyn Bridge — golden-hour warm asphalt, amber sunset streak, NO neon rail glow
+  {
+    sunDir: [-0.56, 0.14, -0.82],
+    rimDir: [0.48, 0.55, 0.42],
+    keyColor: 0xffa24e,
+    keyIntensity: 2.65,
+    rimColor: 0x82bfff,
+    rimIntensity: 1.48,
+    hemiSky: 0xffd2a6,
+    hemiGround: 0x5c3f34,
+    hemiIntensity: 1.22,
+    hazeColor: 0xc17a62,
+    fogColor: 0xc17a62,
+    fogDensity: 0.0034,
+    zenith: 0x5b5470,
+    envIntensity: 1.16,
+    asphaltTint: [0.88, 0.76, 0.64],
+    wetness: 0.78,
+    railLeft: [0, 0, 0],
+    railRight: [0, 0, 0],
+    sunColor: [2.05, 0.88, 0.28],
+    sunPower: 24,
+  },
+];
+
 const vertexShader = `
 varying vec3 point;
 void main(){
@@ -146,17 +332,6 @@ void main(){
   gl_FragColor=vec4(mix(c*(.36+ripple*.53),skyColor*.33,smoothstep(.05,.35,d.y)),1.);
 }`;
 
-const lighting = [
-  // Key, rim, mist, density, intensity, zenith
-  [0xffad79, 0x9abbff, 0x925177, 0.005, 2.2, 0],
-  [0xff528d, 0x60daff, 0x293963, 0.008, 1.9, 0],
-  [0xb6efff, 0xc48fff, 0x344186, 0.005, 1.35, 0],
-  [0xffab94, 0x93c5ff, 0xb287a2, 0.0046, 2.35, 0x4d74ba],
-  [0xffedc3, 0x80ffed, 0x95c8bd, 0.005, 2.15, 0x398eb0],
-  [0xff60b0, 0x67dcff, 0x383576, 0.0038, 2.1, 0x091033],
-  [0xffa24e, 0x82bfff, 0xc17a62, 0.0035, 2.65, 0x5b5470],
-];
-
 export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number, art: Artwork) {
   const rng = random(951);
   const field = new T.DataTexture(
@@ -170,12 +345,13 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number, art: Ar
   field.minFilter = T.LinearMipMapLinearFilter;
   field.generateMipmaps = field.needsUpdate = true;
   const world = id >= 3;
-  const [keyColor, rimColor, fogColor, density, intensity, zenith] = lighting[id];
+  const atm = ATMOSPHERES[id] ?? ATMOSPHERES[0];
+  const sun = new T.Vector3(...atm.sunDir).normalize();
   const backdropMap = id === 1 ? null : art.map(world ? "worlds" : id === 0 ? "sunset" : "moon");
   const uniforms = {
     tile: { value: new T.Vector2(((id - 3) % 2) * 0.5, id < 5 ? 0.5 : 0) },
-    hazeColor: { value: new T.Color(fogColor) },
-    skyColor: { value: new T.Color(zenith) },
+    hazeColor: { value: new T.Color(atm.hazeColor) },
+    skyColor: { value: new T.Color(atm.zenith) },
     field: { value: field },
     sun: { value: sun },
     time: { value: 0 },
@@ -198,7 +374,7 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number, art: Ar
   const reflection = gen.fromScene(backdrop, 0.03, 0.1, 2500, { size: 128 });
   gen.dispose();
   scene.environment = reflection.texture;
-  scene.environmentIntensity = id === 0 ? 0.65 : 1.15;
+  scene.environmentIntensity = atm.envIntensity;
   const ocean = new T.Mesh(
     new T.CircleGeometry(1600, 64),
     new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader: noise + (world ? river : sea) }),
@@ -206,19 +382,18 @@ export function horizon(scene: T.Scene, gl: T.WebGLRenderer, id: number, art: Ar
   ocean.rotation.x = -Math.PI / 2;
   ocean.renderOrder = 90;
   ocean.visible = id === 0 || world;
-  const key = new T.DirectionalLight(keyColor, intensity);
+  const key = new T.DirectionalLight(atm.keyColor, atm.keyIntensity);
   key.position.copy(sun);
-  const rim = new T.DirectionalLight(rimColor, 1.56);
-  rim.position.set(0.53, 0.6, 0.35);
-  scene.add(dome, ocean, key, rim, new T.HemisphereLight(0xc3d4ff, 0x574063, 1.16));
-  // Match distant bridges and trees to the hills below the bright sky.
-  const horizonColor = id === 3 ? 0x594d78 : id === 4 ? 0x588b82 : fogColor;
-  const fog = new T.FogExp2(horizonColor, density);
+  const rim = new T.DirectionalLight(atm.rimColor, atm.rimIntensity);
+  rim.position.set(...atm.rimDir);
+  const hemi = new T.HemisphereLight(atm.hemiSky, atm.hemiGround, atm.hemiIntensity);
+  scene.add(dome, ocean, key, rim, hemi);
+  const fog = new T.FogExp2(atm.fogColor, atm.fogDensity);
   scene.fog = fog;
   return {
     update(camera: T.Camera, time: number) {
-      key.intensity = id === 2 && Math.sin(time * 1.76) > 0.996 ? 3 : intensity;
-      fog.density = density * Math.exp(-camera.position.y * 0.003);
+      key.intensity = id === 2 && Math.sin(time * 1.76) > 0.996 ? 3 : atm.keyIntensity;
+      fog.density = atm.fogDensity * Math.exp(-camera.position.y * 0.003);
       dome.position.copy(camera.position);
       ocean.position.set(camera.position.x, 0, camera.position.z);
       uniforms.time.value = time;

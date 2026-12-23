@@ -404,8 +404,7 @@ export function Instruments({
         if (tag.hidden) continue;
         tagX[placed] = x;
         tagY[placed++] = y;
-        tag.style.left = x + "px";
-        tag.style.top = y + "px";
+        tag.style.transform = `translate3d(${x}px,${y}px,0)`;
         tag.style.opacity = String(Math.min(1, (13 - ahead) * 0.75));
         fill(elements["hp" + i], s[n + F.Health]);
         const dx = s[n + F.Offset] - s[HEADER + F.Offset];
