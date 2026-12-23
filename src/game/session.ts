@@ -3,12 +3,14 @@ import { Pad } from "./gamepad";
 import { Synth } from "./audio";
 import { Control as C, Simulation, Field, HEADER } from "./simulation";
 import {
+  cups,
   routes,
   records,
   cupLaps,
   readProfile,
   readTrace,
   standings,
+  type CupId,
   type EventType,
   type Sample,
 } from "./progress";
@@ -79,12 +81,14 @@ export class Session {
   readonly profile = readProfile(load(profileKey), navigator.language.startsWith("zh"), this.touch);
   event: EventType = "quick";
   selection: "quick" | "trial" = "quick";
+  cupId: CupId = 0;
   round = 0;
   countdown = 0;
   armed = false;
   bestBefore = 0;
   newBest = false;
   newPaint = false;
+  newBadge = false;
   ghost: Sample[] = [];
   private traces = new Map<number, Sample[]>();
   private sampleInterval = 50;
@@ -106,10 +110,24 @@ export class Session {
   private driving = new Map<string, C>();
   private recording: Sample[] = [];
   get track() {
-    return !this.showroom && this.event === "cup" ? this.round : this.config.track;
+    return !this.showroom && this.event === "cup"
+      ? (cups[this.cupId].tracks[this.round] ?? this.config.track)
+      : this.config.track;
+  }
+  get activeCup(): CupId {
+    return this.showroom ? this.profile.cup : this.cupId;
+  }
+  get cupSpec() {
+    return cups[this.activeCup];
+  }
+  cupRounds(id: CupId = this.activeCup) {
+    return id === 1 ? this.profile.worldRounds : this.profile.rounds;
   }
   get unlocked() {
     return this.profile.medal > 0 && this.profile.medal <= 3;
+  }
+  get worldUnlocked() {
+    return this.profile.worldMedal > 0 && this.profile.worldMedal <= 3;
   }
   get records() {
     if (this.event === "trial") return this.profile.trial;
@@ -226,6 +244,7 @@ export class Session {
       )
         this.config = data;
     } catch {}
+    this.cupId = this.profile.cup;
     this.sim.configure(this.config.track, this.config.weapon);
   }
   private refresh() {
@@ -248,23 +267,33 @@ export class Session {
     const { config, profile } = this;
     this.event = event;
     if (event === "cup") {
-      if (profile.rounds.length === 3) profile.rounds = [];
-      if (!profile.rounds.length) profile.cupLevel = profile.level;
-      this.round = profile.rounds.length;
+      this.cupId = profile.cup;
+      const spec = cups[this.cupId];
+      if (this.cupRounds(this.cupId).length === spec.tracks.length) {
+        if (this.cupId === 1) profile.worldRounds = [];
+        else profile.rounds = [];
+      }
+      const rounds = this.cupRounds(this.cupId);
+      if (!rounds.length) {
+        if (this.cupId === 1) profile.worldCupLevel = profile.level;
+        else profile.cupLevel = profile.level;
+      }
+      this.round = rounds.length;
     }
     this.clearTouch();
     this.mode = "racing";
     const trial = event === "trial";
+    const cupLevel = this.cupId === 1 ? profile.worldCupLevel : profile.cupLevel;
     this.sim.configure(
       this.track,
       config.weapon,
-      event === "cup" ? profile.cupLevel : profile.level,
+      event === "cup" ? cupLevel : profile.level,
       event === "cup" ? cupLaps : profile.laps,
       trial,
       profile.tune,
     );
     this.bestBefore = this.records[this.track];
-    this.newBest = this.newPaint = this.armed = false;
+    this.newBest = this.newPaint = this.newBadge = this.armed = false;
     this.ghost = trial
       ? (this.traces.get(this.track) ??
         readTrace(load(ghostKey(this.track)), this.bestBefore, this.sim.road.length))
@@ -278,11 +307,16 @@ export class Session {
     this.refresh();
   }
   continueRace() {
-    if (this.event === "cup" && this.mode === "finished" && this.profile.rounds.length === 3)
+    if (
+      this.event === "cup" &&
+      this.mode === "finished" &&
+      this.cupRounds(this.cupId).length === cups[this.cupId].tracks.length
+    )
       this.restart();
     else this.start(this.event);
   }
   restart() {
+    this.cupId = this.profile.cup;
     this.sim.configure(this.config.track, this.config.weapon);
     this.resetView = true;
     this.mode = "ready";
@@ -452,11 +486,18 @@ export class Session {
       this.config.lap[track] = Math.min(this.config.lap[track] || Infinity, ...sim.stats().laps);
       if (sim.now[1] === 1) profile.wins++;
       if (this.event === "cup") {
-        profile.rounds.push(sim.order());
-        if (profile.rounds.length === 3) {
-          const rank = standings(profile.rounds).findIndex((r) => r.id === 0) + 1;
-          this.newPaint = !this.unlocked && rank <= 3;
-          profile.medal = Math.min(profile.medal || Infinity, rank);
+        const spec = cups[this.cupId];
+        const rounds = this.cupRounds(this.cupId);
+        rounds.push(sim.order());
+        if (rounds.length === spec.tracks.length) {
+          const rank = standings(rounds).findIndex((r) => r.id === 0) + 1;
+          if (this.cupId === 1) {
+            this.newBadge = !this.worldUnlocked && rank <= 3;
+            profile.worldMedal = Math.min(profile.worldMedal || Infinity, rank);
+          } else {
+            this.newPaint = !this.unlocked && rank <= 3;
+            profile.medal = Math.min(profile.medal || Infinity, rank);
+          }
         }
       }
     }

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  cups,
   cupRoutes,
+  worldTourRoutes,
   routes,
   standings,
   readProfile,
@@ -92,4 +94,54 @@ test("Time trial medals use the chosen circuit and include exact thresholds", ()
     route.medals.forEach((seconds, rank) => assert.equal(medalIndex(id, seconds), rank));
     assert.equal(medalIndex(id, route.medals[2] + 0.01), -1);
   }
+});
+
+test("World Tour Cup covers tracks 3..6 with persistent standings isolated from Neon Cup", () => {
+  assert.equal(cups.length, 2);
+  assert.deepEqual(cups[0].tracks, [0, 1, 2]);
+  assert.deepEqual(cups[1].tracks, [3, 4, 5, 6]);
+  assert.deepEqual(worldTourRoutes, routes.slice(3, 7));
+
+  const neonRounds = [[0, 1, 2, 3, 4, 5, 6, 7]];
+  const worldRounds = [
+    [2, 0, 1, 3, 4, 5, 6, 7],
+    [0, 2, 1, 3, 4, 5, 6, 7],
+    [0, 1, 2, 3, 4, 5, 6, 7],
+  ];
+  const saved = JSON.stringify({
+    cup: 1,
+    worldCupLevel: 2,
+    worldMedal: 1,
+    rounds: neonRounds,
+    worldRounds,
+  });
+  const p = readProfile(saved, true, false);
+  assert.equal(p.cup, 1);
+  assert.equal(p.worldCupLevel, 2);
+  assert.equal(p.worldMedal, 1);
+  assert.deepEqual(p.rounds, neonRounds);
+  assert.deepEqual(p.worldRounds, worldRounds);
+  assert.deepEqual(standings(p.worldRounds).slice(0, 3), [
+    { id: 0, total: 42, last: 0 },
+    { id: 2, total: 37, last: 2 },
+    { id: 1, total: 32, last: 1 },
+  ]);
+
+  // A 5-round or malformed worldRounds save is rejected without losing valid Neon Cup state.
+  const bad = readProfile(
+    JSON.stringify({
+      cup: 2,
+      worldCupLevel: 9,
+      worldMedal: -2,
+      rounds: neonRounds,
+      worldRounds: [...worldRounds, worldRounds[0], worldRounds[1]],
+    }),
+    false,
+    false,
+  );
+  assert.equal(bad.cup, 0);
+  assert.equal(bad.worldCupLevel, 0);
+  assert.equal(bad.worldMedal, 0);
+  assert.deepEqual(bad.rounds, neonRounds);
+  assert.deepEqual(bad.worldRounds, []);
 });

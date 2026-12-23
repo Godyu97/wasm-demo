@@ -22,7 +22,7 @@ import {
 import { actions, keyName, paint, neon, type Session } from "./session";
 import { Course, raceTime } from "./instruments";
 import { colors, names, weapons } from "./simulation";
-import { routes, cupRoutes, medalIndex, points, standings, targets } from "./progress";
+import { cups, routes, medalIndex, points, standings, targets } from "./progress";
 import { weaponIcons, weaponNames } from "./weapons";
 
 export function Brand() {
@@ -45,16 +45,20 @@ const time = (seconds: number) => (seconds ? raceTime(seconds) : "—");
 function Home({ s }: { s: Session }) {
   const { config: c, profile: p } = s;
   const t = s.label.bind(s);
-  const round = p.rounds.length;
-  const ongoing = round > 0 && round < 3;
+  const spec = cups[p.cup];
+  const activeRounds = s.cupRounds(p.cup).length;
+  const activeOngoing = activeRounds > 0 && activeRounds < spec.tracks.length;
+  const otherId = p.cup === 1 ? 0 : 1;
+  const otherRounds = s.cupRounds(otherId).length;
+  const otherOngoing = otherRounds > 0 && otherRounds < cups[otherId].tracks.length;
+  const cupHint = activeOngoing
+    ? (p.cup === 1 ? "WT " : "GP ") + "0" + (activeRounds + 1)
+    : otherOngoing
+      ? (otherId === 1 ? "WT " : "GP ") + "0" + (otherRounds + 1)
+      : t("2 CUPS", "双杯赛");
   const buttons = [
     [t("Quick race", "快速比赛"), Flag, () => s.start(), ""],
-    [
-      t("Neon Cup", "霓虹杯"),
-      Trophy,
-      () => s.navigate("cup"),
-      ongoing ? t("Resume", "继续") + " 0" + (round + 1) : "GP",
-    ],
+    [t("Grand Prix", "锦标赛"), Trophy, () => s.navigate("cup"), cupHint],
     [t("Time trial", "计时挑战"), Timer, () => s.tracks("trial"), ""],
     [t("Garage", "车库"), Wrench, () => s.navigate("garage"), ""],
   ] as const;
@@ -347,6 +351,12 @@ function Garage({ s }: { s: Session }) {
           ? t("Solar gold unlocked", "已解锁日曜金")
           : t("Finish top 3 in Neon Cup to unlock Solar gold", "霓虹杯总排名前三解锁日曜金")}
       </p>
+      {s.worldUnlocked && (
+        <p className="specRow badgeEarned">
+          <Trophy />
+          {t("World Tour Champion badge earned", "已获得世界巡回冠军徽章")}
+        </p>
+      )}
 
       <button className="primaryAction" onClick={() => s.start()}>
         {t("Quick race", "快速比赛")} <ChevronsRight />
@@ -358,7 +368,7 @@ function Garage({ s }: { s: Session }) {
 function Classification({ s, cup }: { s: Session; cup: boolean }) {
   const t = s.label.bind(s);
   const rows = cup
-    ? standings(s.profile.rounds)
+    ? standings(s.cupRounds())
     : s.sim.order().map((id, last) => ({ id, last, total: 0 }));
   return (
     <div className="ranking">
@@ -391,41 +401,78 @@ function Classification({ s, cup }: { s: Session; cup: boolean }) {
 function Cup({ s }: { s: Session }) {
   const t = s.label.bind(s),
     p = s.profile;
-  const completed = p.rounds.length === 3 ? 0 : p.rounds.length;
+  const spec = cups[p.cup];
+  const rounds = s.cupRounds(p.cup);
+  const totalRounds = spec.tracks.length;
+  const completed = rounds.length === totalRounds ? 0 : rounds.length;
+  const cupLevel = p.cup === 1 ? p.worldCupLevel : p.cupLevel;
+  const cupMedal = p.cup === 1 ? p.worldMedal : p.medal;
+  const cupUnlocked = p.cup === 1 ? s.worldUnlocked : s.unlocked;
   const [reset, setReset] = useState(false);
   return (
     <>
+      <div className="row cupTabs" role="tablist" aria-label={t("Select cup", "选择杯赛")}>
+        {cups.map((item) => {
+          const doneCount = s.cupRounds(item.id).length;
+          const inProg = doneCount > 0 && doneCount < item.tracks.length;
+          return (
+            <button
+              key={item.key}
+              role="tab"
+              aria-selected={p.cup === item.id}
+              onClick={() => {
+                setReset(false);
+                s.changeProfile({ cup: item.id });
+              }}
+            >
+              <span>{t(item.en, item.zh)}</span>
+              <small>
+                {item.tracks.length} {t("Rounds", "站")}
+                {inProg ? " · 0" + (doneCount + 1) : ""}
+              </small>
+            </button>
+          );
+        })}
+      </div>
       <div className="twoCols">
         <div>
           <p>
-            {t(
-              "Three circuits, two laps each. The highest total wins. Ties go to the better finish in the last round.",
-              "三站比赛，每站两圈。总积分最高者夺冠，平分时以最后一站的名次决定胜负。",
-            )}
+            {p.cup === 1
+              ? t(
+                  "Four global circuits, two laps each. The highest total wins. Ties go to the better finish in the last round.",
+                  "四站世界赛道，每站两圈。总积分最高者夺冠，平分时以最后一站的名次决定胜负。",
+                )
+              : t(
+                  "Three circuits, two laps each. The highest total wins. Ties go to the better finish in the last round.",
+                  "三站比赛，每站两圈。总积分最高者夺冠，平分时以最后一站的名次决定胜负。",
+                )}
           </p>
-          {cupRoutes.map(({ en, zh }, i) => (
-            <div key={en} className={"roundRow " + (completed === i ? "current" : "")}>
-              {i < completed ? <Check /> : <Flag />} {t(en, zh)}
-              <span>{i < completed ? "P" + (p.rounds[i].indexOf(0) + 1) : "0" + (i + 1)}</span>
-            </div>
-          ))}
+          {spec.tracks.map((trackId, i) => {
+            const { en, zh } = routes[trackId];
+            return (
+              <div key={en} className={"roundRow " + (completed === i ? "current" : "")}>
+                {i < completed ? <Check /> : <Flag />} {t(en, zh)}
+                <span>{i < completed ? "P" + (rounds[i].indexOf(0) + 1) : "0" + (i + 1)}</span>
+              </div>
+            );
+          })}
           {completed ? (
             <p>
-              {t("Difficulty", "难度")} · {difficulty(s)[p.cupLevel]}
+              {t("Difficulty", "难度")} · {difficulty(s)[cupLevel]}
             </p>
           ) : (
             <Difficulty s={s} />
           )}
-          <p className="specRow">
+          <p className={"specRow" + (cupUnlocked ? " badgeEarned" : "")}>
             <Trophy />
-            {s.unlocked
-              ? t("Solar gold unlocked", "已解锁日曜金")
-              : t("Podium reward · Solar gold", "总分前三奖励 · 日曜金")}
+            {cupUnlocked
+              ? t(spec.rewardEn + " unlocked", "已解锁" + spec.rewardZh)
+              : t("Podium reward · " + spec.rewardEn, "总分前三奖励 · " + spec.rewardZh)}
           </p>
-          {(p.medal > 0 || p.wins > 0) && (
+          {(cupMedal > 0 || p.wins > 0) && (
             <p className="specRow">
               <Medal />
-              {t("Best cup finish", "最佳总排名")} {p.medal ? "P" + p.medal : "—"}
+              {t("Best cup finish", "最佳总排名")} {cupMedal ? "P" + cupMedal : "—"}
               <span>
                 {t("Race wins", "累计分站胜场")} {p.wins}
               </span>
@@ -441,7 +488,7 @@ function Cup({ s }: { s: Session }) {
         <button
           onClick={() => {
             if (!reset) return setReset(true);
-            s.changeProfile({ rounds: [] });
+            s.changeProfile(p.cup === 1 ? { worldRounds: [] } : { rounds: [] });
             setReset(false);
           }}
         >
@@ -564,8 +611,8 @@ function SettingsPanel({ s }: { s: Session }) {
           <p>
             <Flag />
             {t(
-              "Strike alongside a rival. Collect diamonds for nitro, oil, EMP or repair.",
-              "与对手并排时出击。拾取菱形道具获得氮气、油渍、电磁脉冲或修复。",
+              "Strike alongside a rival. Collect diamonds for turbo, oil, EMP or repair.",
+              "与对手并排时出击。拾取菱形道具获得涡轮、油渍、电磁脉冲或修复。",
             )}
           </p>
         </div>
@@ -607,9 +654,11 @@ function RaceSummary({ s }: { s: Session }) {
     stats = s.sim.stats(),
     done = s.mode === "finished";
   const cup = s.event === "cup",
-    trial = s.sim.solo;
-  const final = cup && done && s.profile.rounds.length === 3;
-  const rank = final ? standings(s.profile.rounds).findIndex((r) => r.id === 0) + 1 : s.sim.now[1];
+    trial = s.sim.solo,
+    spec = s.cupSpec,
+    rounds = s.cupRounds();
+  const final = cup && done && rounds.length === spec.tracks.length;
+  const rank = final ? standings(rounds).findIndex((r) => r.id === 0) + 1 : s.sim.now[1];
   const splits = s.history
     .map((v, i, all) => [(400 * i) / Math.max(1, all.length - 1), 59 - v * 0.68].join(","))
     .join(" ");
@@ -674,7 +723,17 @@ function RaceSummary({ s }: { s: Session }) {
               ))}
             </p>
           )}
+          {stats.driftBoosts > 0 && (
+            <p className="specRow">
+              <Zap />
+              {t("Drift boosts", "漂移涡轮")}
+              <span>×{stats.driftBoosts}</span>
+            </p>
+          )}
           {s.newPaint && <p className="pb">{t("Unlocked · Solar gold", "解锁涂装 · 日曜金")}</p>}
+          {s.newBadge && (
+            <p className="pb">{t("Unlocked · World Tour Champion badge", "解锁徽章 · 巡回冠军徽章")}</p>
+          )}
         </div>
         {done && !trial && <Classification s={s} cup={cup} />}
       </div>
@@ -713,24 +772,25 @@ export function Panel({ s }: { s: Session }) {
   if (m === "tracks") return <TrackMenu s={s} />;
   const done = m === "finished",
     cup = s.event === "cup",
-    rounds = s.profile.rounds.length;
-  const final = cup && rounds === 3;
+    spec = s.cupSpec,
+    rounds = s.cupRounds();
+  const final = cup && rounds.length === spec.tracks.length;
   const title = {
     garage: t("Garage", "车库"),
     settings: t("Settings", "设置"),
     controls: t("Controls", "操作指南"),
     paused: t("Paused", "比赛暂停"),
-    cup: t("Neon Cup", "霓虹杯"),
+    cup: t(spec.en, spec.zh),
     racing: "",
     finished: final
-      ? standings(s.profile.rounds)[0].id === 0
-        ? t("Cup champion", "霓虹杯总冠军")
+      ? standings(rounds)[0].id === 0
+        ? t(spec.en + " champion", spec.zh + "总冠军")
         : t("Final standings", "锦标赛总排名")
       : !s.sim.solo && s.sim.now[1] === 1
         ? t("Victory", "本站冠军")
         : t("Race complete", "完赛"),
   }[m];
-  const wide = (done && !s.sim.solo) || (m === "cup" && rounds > 0 && rounds < 3);
+  const wide = (done && !s.sim.solo) || (m === "cup" && rounds.length > 0 && rounds.length < spec.tracks.length);
   const side = m === "garage";
   return (
     <div className={side ? "sidePanel" : "veil"}>
@@ -747,7 +807,7 @@ export function Panel({ s }: { s: Session }) {
           </button>
         )}
         <small>
-          {cup && (done || m === "paused") ? "NEON CUP　/　0" + (s.round + 1) : "MOTORUSH"}
+          {cup && (done || m === "paused") ? spec.en.toUpperCase() + "　/　0" + (s.round + 1) : "MOTORUSH"}
           {"　//　"}
           {m === "cup" ? "GRAND PRIX" : t(routes[s.track].en, routes[s.track].zh)}
         </small>

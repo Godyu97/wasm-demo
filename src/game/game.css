@@ -390,7 +390,8 @@
   font-weight: 800;
 }
 .rush .hud .primaryAction,
-.rush .pit button[aria-pressed="true"] {
+.rush .pit button[aria-pressed="true"],
+.rush .pit button[aria-selected="true"] {
   color: #070a10;
   background-color: var(--orange);
   border-color: var(--orange);
@@ -731,6 +732,65 @@
   color: #f6ffff; font: italic 800 1em var(--cond); letter-spacing: .14em;
 }
 .draft span { display: block; width: 8em; height: 5px; box-shadow: 0 0 7px #01d9ff; }
+.drift {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--under) + 5.7em);
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #e8fcff;
+  font: italic 800 1em var(--cond);
+  letter-spacing: .14em;
+  text-shadow: 0 2px 10px #080919aa;
+}
+.drift span {
+  position: relative;
+  display: block;
+  width: 9.2em;
+  height: 6px;
+  margin: .42em auto 0;
+  background: #080d19a6;
+  border: 1px solid #ffffff2e;
+  transform: skew(-15deg);
+  box-shadow: 0 0 9px #00f0ff40;
+}
+.drift i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: linear-gradient(90deg, #00f0ff, #50ffff);
+}
+.drift[data-tier="1"] span { box-shadow: 0 0 11px #00f0ff88; }
+.drift[data-tier="2"] { color: #ffe37a; }
+.drift[data-tier="2"] i { background: linear-gradient(90deg, #00f0ff, #ffc436); }
+.drift[data-tier="2"] span { box-shadow: 0 0 12px #ffc43699; }
+.drift[data-tier="3"] { color: #fffa8a; }
+.drift[data-tier="3"] i { background: linear-gradient(90deg, #ff54d4, #fcee0a); }
+.drift[data-tier="3"] span { box-shadow: 0 0 14px #fcee0abb; }
+.skillToast[data-kind="drift"] {
+  color: #46f6ff;
+  letter-spacing: .1em;
+  background: linear-gradient(100deg, transparent, #051326e6 16% 84%, transparent);
+  text-shadow: 0 0 12px #00d9ffaa, 0 2px 8px #040916;
+}
+.rush .cupTabs { margin-bottom: 12px; gap: 8px; }
+.rush .cupTabs button {
+  min-height: 50px;
+  gap: 2px;
+  padding: 8px 10px;
+  margin-top: 0;
+}
+.rush .cupTabs small {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: .1em;
+  opacity: .85;
+  color: inherit;
+}
+.pit .badgeEarned { color: #fcee0a; }
+.pit .badgeEarned svg { color: #fcee0a; }
 .hud:lang(zh) :is(.pit h2, .navStack button, .sector, .pit button, .skillToast, .alert) {
   font-style: normal; letter-spacing: .06em;
 }
@@ -779,6 +839,7 @@
   .rush .sector { font-size: 17px; }
   .hud .timing { font-size: .92em; }
   .hud .draft { bottom: calc(var(--under) + 2.4em); }
+  .hud .drift { bottom: calc(var(--under) + 4.9em); }
   .hud .startTip { bottom: calc(var(--under) + 13em); }
   .tachText strong { font-size: 3.65em; }
 }
@@ -820,6 +881,7 @@
   .tachText strong { font-size: 3.5em; }
   .hud .startTip { bottom: calc(var(--under) + 1.2em); }
   .hud .draft { bottom: var(--under); left: 25%; }
+  .hud .drift { bottom: calc(var(--under) + 2.2em); left: 25%; }
 }
 @media (max-height: 760px) {
   .sidePanel .pit p { margin-block: 7px; }
@@ -1181,6 +1243,7 @@
   .hud[data-mirror=true] .cooldown { left: auto; right: calc(var(--margin) + 2 * var(--key)); }
   .hud .paceNote { left: 50%; transform: translateX(-50%); top: var(--top); }
   .hud .startTip, .hud .draft { bottom: calc(var(--floor) + 10px); left: 50%; }
+  .hud .drift { bottom: calc(var(--floor) + 36px); left: 50%; }
 }
 @media (pointer: coarse) and (max-width: 620px) {
   .hud[data-mode=racing] .equipment { top: calc(var(--top) + 52px); bottom: auto; left: auto; right: var(--margin); }
@@ -1189,6 +1252,7 @@
   .hud .paceNote { top: calc(var(--top) + 131px); }
   .hud .skillToast { top: 28%; }
   .hud .startTip, .hud .draft { bottom: calc(var(--under) + 13em); }
+  .hud .drift { bottom: calc(var(--under) + 15.6em); }
   .hud .alert { bottom: calc(var(--under) + 7.5em); }
   .touchControls[data-auto=false][data-mirror=false] .boostPedal { right: 0; }
   .touchControls[data-auto=false][data-mirror=false] .rightPunch { right: calc(var(--key) + 8px); }

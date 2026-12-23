@@ -9,7 +9,7 @@ import {
   Zap,
 } from "lucide-react";
 export const weaponNames = ["拳击", "飞踢", "铁链", "球棒"];
-export const itemNames = ["空", "氮气", "油渍", "脉冲", "修复"];
+export const itemNames = ["空", "涡轮", "油渍", "脉冲", "修复"];
 
 function Bat() {
   return (

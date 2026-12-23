@@ -220,11 +220,12 @@ export function Instruments({
       lastPos = sim.now[1],
       until = 0,
       priority = 0;
-    function reward(text: string, importance: number, duration = 1.15) {
+    function reward(text: string, importance: number, duration = 1.15, kind = "") {
       if (sim.now[0] < until && importance < priority) return;
       priority = importance;
       until = sim.now[0] + duration;
       updateText(elements.reward, text);
+      elements.reward.dataset.kind = kind;
     }
     const world = new Vector3();
     const tagX = new Float32Array(RIDERS),
@@ -314,6 +315,7 @@ export function Instruments({
       if (flags & Signal.Pass) reward(t("Slingshot  +20 N₂O", "尾流超车  +20 N₂O"), 4);
       if (flags & Signal.Gate) reward(t("Boost gate", "加速门") + "  ×" + sim.chain, 4);
       if (flags & Signal.Apex) reward(t("Clean apex  +12 N₂O", "精准压弯  +12 N₂O"), 5);
+      if (flags & Signal.DriftBoost) reward(t("DRIFT BOOST", "漂移涡轮"), 5, 1.35, "drift");
       const turn = sim.turnSpeed,
         gapToTurn = sim.turnDistance;
       elements.turn.hidden =
@@ -346,6 +348,13 @@ export function Instruments({
       const draft = sim.draft;
       elements.draft.hidden = draft <= 0 || sim.solo;
       fill(elements.charge, draft * 100);
+      const driftCharge = Math.max(0, Math.min(1, sim.driftCharge));
+      elements.drift.hidden = grid || !!s[HEADER + F.Crash] || driftCharge <= 0.02;
+      if (!elements.drift.hidden) {
+        const tier = driftCharge >= 0.92 ? 3 : driftCharge >= 0.65 ? 2 : driftCharge >= 0.35 ? 1 : 0;
+        elements.drift.dataset.tier = String(tier);
+        fill(elements.driftFill, driftCharge * 100);
+      }
       if (sim.solo && session.ghost.length) {
         const trace = session.ghost;
         const delta = time - reference(trace, 1, distance * 100)(0) / 1000;
@@ -468,7 +477,7 @@ export function Instruments({
       <div className="startLights" data-id="startLights" data-phase="3">
         <span>
           {session.event === "cup"
-            ? "NEON CUP　/　0" + (session.round + 1)
+            ? session.cupSpec.en.toUpperCase() + "　/　0" + (session.round + 1)
             : t(routes[session.track].en, routes[session.track].zh)}
         </span>
         <strong data-id="count">3</strong>
@@ -486,6 +495,12 @@ export function Instruments({
         <b data-id="advice" />
       </div>
       <div className="skillToast" data-id="reward" hidden />
+      <div className="drift" data-id="drift" data-tier="0" hidden>
+        {t("Drift", "漂移")}
+        <span>
+          <i data-id="driftFill" />
+        </span>
+      </div>
       <div className="draft" data-id="draft" hidden>
         {t("Draft", "尾流")}
         <span>

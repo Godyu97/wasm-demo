@@ -57,6 +57,7 @@ export const enum Signal {
   Pass = 16384,
   Launch = 32768,
   Apex = 65536,
+  DriftBoost = 131072,
 }
 export const enum Control {
   Left = 1,
@@ -71,7 +72,7 @@ export const enum Control {
   Launch = 512,
 }
 export const weapons = ["Fist", "Kick", "Chain", "Bat"];
-export const items = ["Empty", "Nitro", "Oil slick", "EMP", "Repair"];
+export const items = ["Empty", "Turbo", "Oil slick", "EMP", "Repair"];
 export const names = ["Rider", "Viper", "Blaze", "Nova", "Ghost", "Havoc", "Jinx", "Rook"];
 export const colors = [
   "#ff2420",
@@ -184,6 +185,14 @@ export class Simulation {
   get score() {
     return this.race.gates();
   }
+  get driftCharge() {
+    const race = this.race as Race & { drift_charge?: () => number };
+    return race.drift_charge?.() ?? 0;
+  }
+  get driftBoosts() {
+    const race = this.race as Race & { drift_boosts?: () => number };
+    return race.drift_boosts?.() ?? 0;
+  }
   distanceTo(id: number) {
     return this.now[HEADER + id * STRIDE + Field.Distance] - this.now[HEADER + Field.Distance];
   }
@@ -229,6 +238,7 @@ export class Simulation {
       passes: this.race.draft_passes(),
       peak: this.race.top_speed() * 3.6,
       kos: this.race.knockdowns(),
+      driftBoosts: this.driftBoosts,
     };
   }
   dispose() {

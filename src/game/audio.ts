@@ -188,6 +188,13 @@ export class Synth {
       if (flags & Signal.Pass) this.tone(root * 2, 0.5, 0.14);
     }
     if (flags & Signal.Boost) this.burst(320, 4800, 0.68, 0.83, true);
+    if (flags & Signal.DriftBoost) {
+      this.burst(420, 5600, 0.56, 0.72, true);
+      this.burst(280, 1120, 0.28, 0.38);
+      this.tone(740, 0.26, 0);
+      this.tone(1108, 0.34, 0.055);
+      this.tone(1480, 0.44, 0.11);
+    }
     if (flags & Signal.Swing) this.burst(1850, 310, 0.23, 0.34, true);
     if (flags & (Signal.Hit | Signal.Strike | Signal.Wall)) {
       this.burst(5800, 390, 0.4, 0.8, true);

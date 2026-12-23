@@ -74,10 +74,44 @@ export const routes = [
 ];
 
 export const cupRoutes = routes.slice(0, 3);
+export const worldTourRoutes = routes.slice(3, 7);
+
+export type CupId = 0 | 1;
+export const cups = [
+  {
+    id: 0 as CupId,
+    key: "neon",
+    en: "Neon Cup",
+    zh: "霓虹杯",
+    tracks: [0, 1, 2],
+    rewardEn: "Solar gold",
+    rewardZh: "日曜金",
+  },
+  {
+    id: 1 as CupId,
+    key: "world",
+    en: "World Tour Cup",
+    zh: "世界巡回杯",
+    tracks: [3, 4, 5, 6],
+    rewardEn: "Champion badge",
+    rewardZh: "巡回冠军徽章",
+  },
+] as const;
 
 export function records(data?: unknown): number[] {
   return routes.map((_, i) =>
     Array.isArray(data) && Number.isFinite(data[i]) && data[i] >= 0 ? data[i] : 0,
+  );
+}
+
+export function isValidRounds(data: unknown, maxLength: number): data is number[][] {
+  return (
+    Array.isArray(data) &&
+    data.length <= maxLength &&
+    data.every(
+      (row: unknown) =>
+        Array.isArray(row) && row.length === 8 && points.every((_, i) => row.includes(i)),
+    )
   );
 }
 
@@ -107,9 +141,13 @@ export function readProfile(raw: string | null, zh: boolean, touch: boolean) {
     level: 0,
     laps: 1,
     tune: 0,
+    cup: 0 as CupId,
     cupLevel: 0,
+    worldCupLevel: 0,
     rounds: [] as number[][],
+    worldRounds: [] as number[][],
     medal: 0,
+    worldMedal: 0,
     wins: 0,
     single: records(),
     double: records(),
@@ -120,21 +158,36 @@ export function readProfile(raw: string | null, zh: boolean, touch: boolean) {
     const data = JSON.parse(raw);
     for (const k of ["zh", "auto", "guide", "mirror"] as const)
       if (typeof data[k] === "boolean") profile[k] = data[k];
-    for (const k of ["sensitivity", "level", "cupLevel", "tune", "laps", "medal", "wins"] as const) {
-      const upper = { sensitivity: 2, level: 2, cupLevel: 2, tune: 2, laps: 3, medal: 8, wins: 1e9 };
+    for (const k of [
+      "sensitivity",
+      "level",
+      "cup",
+      "cupLevel",
+      "worldCupLevel",
+      "tune",
+      "laps",
+      "medal",
+      "worldMedal",
+      "wins",
+    ] as const) {
+      const upper = {
+        sensitivity: 2,
+        level: 2,
+        cup: 1,
+        cupLevel: 2,
+        worldCupLevel: 2,
+        tune: 2,
+        laps: 3,
+        medal: 8,
+        worldMedal: 8,
+        wins: 1e9,
+      };
       if (Number.isInteger(data[k]) && data[k] >= (k === "laps" ? 1 : 0) && data[k] <= upper[k])
-        profile[k] = data[k];
+        profile[k] = data[k] as never;
     }
     for (const k of ["single", "double", "trial"] as const) profile[k] = records(data[k]);
-    if (
-      Array.isArray(data.rounds) &&
-      data.rounds.length <= 3 &&
-      data.rounds.every(
-        (row: number[]) =>
-          Array.isArray(row) && row.length === 8 && points.every((_, i) => row.includes(i)),
-      )
-    )
-      profile.rounds = data.rounds;
+    if (isValidRounds(data.rounds, cups[0].tracks.length)) profile.rounds = data.rounds;
+    if (isValidRounds(data.worldRounds, cups[1].tracks.length)) profile.worldRounds = data.worldRounds;
   } catch {
     /* Ignore a damaged save without blocking play. */
   }
