@@ -2,6 +2,7 @@ import * as T from "three";
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
 import { Field as F, HEADER, STRIDE, BOX_START, RIDERS, Simulation } from "../simulation";
 import { texture } from "./geometry";
+import { uploadInstances, uploadSpan } from "./uploads";
 
 // Phase 4 Flow Tier visual palette: Tier 0-1 cyan, Tier 2 solar gold, Tier 3 OVERDRIVE magenta.
 export const FLOW_EXHAUST_COLORS = ["#0985ff", "#0985ff", "#ffae1a", "#ff24c8"] as const;
@@ -248,10 +249,8 @@ export function pickups(sim: Simulation) {
         count++;
       }
       core.count = halo.count = count;
-      core.instanceMatrix.needsUpdate = halo.instanceMatrix.needsUpdate = true;
-      if (count > 0) {
-        core.instanceColor!.needsUpdate = halo.instanceColor!.needsUpdate = true;
-      }
+      uploadInstances(core);
+      uploadInstances(halo);
       oil.count = 0;
       for (let i = 0; i < RIDERS; i++) {
         const n = BOX_START + total * 4 + i * 3;
@@ -266,7 +265,7 @@ export function pickups(sim: Simulation) {
         slick.updateMatrix();
         oil.setMatrixAt(oil.count++, slick.matrix);
       }
-      oil.instanceMatrix.needsUpdate = true;
+      uploadInstances(oil);
     },
   };
 }
@@ -318,6 +317,7 @@ export function ribbons() {
   const delta = new T.Vector3();
   const shade = new T.Color();
   const widthAxis = new T.Vector3();
+  let firstDirty = count, endDirty = 0;
   function feed(
     j: number,
     target: T.Object3D,
@@ -332,6 +332,8 @@ export function ribbons() {
   ) {
     const start = j * steps * 6;
     if (dt <= 0 || (!on && !ages[j])) return;
+    firstDirty = Math.min(firstDirty, j);
+    endDirty = Math.max(endDirty, j + 1);
     if (anchor) {
       // A swing stays relative to the rider, unlike the exhaust wake.
       delta.subVectors(anchor, previous[j]);
@@ -386,9 +388,17 @@ export function ribbons() {
       ages.fill(0);
       rgb.array.fill(0);
       xyz.array.fill(0);
+      firstDirty = 0;
+      endDirty = count;
     },
     flush() {
-      xyz.needsUpdate = rgb.needsUpdate = true;
+      if (endDirty <= firstDirty) return;
+      const first = firstDirty * steps * 2;
+      const vertices = (endDirty - firstDirty) * steps * 2;
+      uploadSpan(xyz, first, vertices);
+      uploadSpan(rgb, first, vertices);
+      firstDirty = count;
+      endDirty = 0;
     },
   };
 }
@@ -472,13 +482,14 @@ export function skidMarks() {
     reset() {
       active.fill(0);
       birth.array.fill(-99);
-      birth.needsUpdate = true;
+      birth.clearUpdateRanges();
+      uploadSpan(birth, 0, birth.count);
       cursor = 0;
     },
     update(sim: Simulation, visible: { root: T.Object3D }[], time: number) {
       uTime.value = time;
       const s = sim.now;
-      let dirty = false;
+      const start = cursor;
       for (let i = 0; i < visible.length; i++) {
         if (!visible[i].root.visible) {
           active[i] = 0;
@@ -543,10 +554,13 @@ export function skidMarks() {
         }
         prev[i].copy(cur);
         prevRight[i].copy(curRight);
-        dirty = true;
       }
-      if (dirty) {
-        pos.needsUpdate = col.needsUpdate = birth.needsUpdate = true;
+      if (cursor !== start) {
+        const first = (start % capacity) * 4;
+        const vertices = (cursor - start) * 4;
+        uploadSpan(pos, first, vertices);
+        uploadSpan(col, first, vertices);
+        uploadSpan(birth, first, vertices);
       }
     },
   };

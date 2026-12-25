@@ -2,6 +2,7 @@ import * as T from "three";
 import { Field as F, HEADER, STRIDE, RIDERS, Signal, type Simulation } from "../simulation";
 import { radial, random } from "./geometry";
 import type { racer } from "./rider";
+import { uploadInstances } from "./uploads";
 
 // Side is the side of contact, not the direction of the resulting impulse.
 export function contact(sim: Simulation, i: number) {
@@ -365,8 +366,7 @@ export function particles() {
       for (const mesh of batches) {
         mesh.visible = mesh.count > 0;
         if (!mesh.visible) continue;
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.instanceColor!.needsUpdate = true;
+        uploadInstances(mesh);
       }
     },
   };

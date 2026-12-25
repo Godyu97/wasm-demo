@@ -5,6 +5,8 @@ import android.opengl.Matrix
 import kotlin.math.*
 
 internal const val INK = 0x10121B
+private val leftNozzle = floatArrayOf(-0.37f, 0.64f, 1.01f, 1f)
+private val rightNozzle = floatArrayOf(0.37f, 0.64f, 1.01f, 1f)
 private const val GUNMETAL = 0x393746
 private const val ALLOY = 0xB0AABA
 private const val STEEL = 0x706D79
@@ -271,7 +273,10 @@ internal class MotoAssets(
     val quadMesh: StaticMesh,
     val whiteTex: Int,
 ) {
+    val proxyList = InstanceList(7)
+
     fun dispose() {
+        proxyList.dispose()
         tireHi.dispose(); tireLo.dispose(); jacketMesh.dispose()
         chainMesh.dispose(); batMesh.dispose(); proxyMesh.dispose(); quadMesh.dispose()
         glDeleteTextures(5, intArrayOf(tireTex, rotorTex, carbonTex, shadowTex, tailFlareTex), 0)
@@ -287,12 +292,13 @@ internal class MotoAssets(
                 .rod(-0.11f, 0.36f, 0.74f, 0.11f, 0.36f, 0.74f, 0.35f, 0x191926, 0.35f, 12)
                 .build()
             val quad = buildPlaneQuad(1f, 1f)
+            val (chain, bat) = buildWeapons()
             return MotoAssets(
                 tireHi = buildTireMesh(true, 40),
                 tireLo = buildTireMesh(false, 20),
                 jacketMesh = buildJacketMesh(),
-                chainMesh = buildWeapons().first,
-                batMesh = buildWeapons().second,
+                chainMesh = chain,
+                batMesh = bat,
                 proxyMesh = proxy,
                 tireTex = uploadTexture(treadBitmap(), repeatX = true, repeatY = false),
                 rotorTex = uploadTexture(brakeDiscBitmap(), mipmap = true),
@@ -330,7 +336,7 @@ internal class BikeRig(
     private val armLower: Array<StaticMesh>
     private val legUpper: Array<StaticMesh>
     private val legLower: Array<StaticMesh>
-    val ghostMesh: StaticMesh
+    val ghostMesh: StaticMesh?
 
     var wheelRot = 0f
 
@@ -556,14 +562,17 @@ internal class BikeRig(
         legLower = arrayOf(leftLeg.second, rightLeg.second)
 
         // Lightweight combined silhouette mesh for Fresnel scanline ghost rendering in Time Trial
-        val g = PartsBuilder(1024)
-        g.add(fairing.v, FloatArray(16).apply { Matrix.setIdentityM(this, 0) }, 0xFFFFFF)
-        g.add(carbon.v, FloatArray(16).apply { Matrix.setIdentityM(this, 0) }, 0xFFFFFF)
-        g.oval(0f, 1.38f, 0.1f, 0.24f, 0.34f, 0.22f, 0xFFFFFF, rx = -0.62f)
-        g.oval(0f, 1.65f, -0.18f, 0.19f, 0.21f, 0.22f, 0xFFFFFF)
-        g.rod(-0.12f, 0.36f, -0.79f, 0.12f, 0.36f, -0.79f, 0.35f, 0xFFFFFF, 0.35f, 14)
-        g.rod(-0.15f, 0.36f, 0.79f, 0.15f, 0.36f, 0.79f, 0.35f, 0xFFFFFF, 0.35f, 14)
-        ghostMesh = g.build()
+        ghostMesh = if (index == 0) {
+            val identity = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
+            val g = PartsBuilder(1024)
+            g.add(fairing.v, identity, 0xFFFFFF)
+            g.add(carbon.v, identity, 0xFFFFFF)
+            g.oval(0f, 1.38f, 0.1f, 0.24f, 0.34f, 0.22f, 0xFFFFFF, rx = -0.62f)
+            g.oval(0f, 1.65f, -0.18f, 0.19f, 0.21f, 0.22f, 0xFFFFFF)
+            g.rod(-0.12f, 0.36f, -0.79f, 0.12f, 0.36f, -0.79f, 0.35f, 0xFFFFFF, 0.35f, 14)
+            g.rod(-0.15f, 0.36f, 0.79f, 0.15f, 0.36f, 0.79f, 0.35f, 0xFFFFFF, 0.35f, 14)
+            g.build()
+        } else null
     }
 
     fun dispose() {
@@ -574,7 +583,7 @@ internal class BikeRig(
         helmetBase.dispose(); helmetShell.dispose(); pelvisMesh.dispose()
         armUpper.forEach { it.dispose() }; armLower.forEach { it.dispose() }
         legUpper.forEach { it.dispose() }; legLower.forEach { it.dispose() }
-        ghostMesh.dispose()
+        ghostMesh?.dispose()
         if (liveryTex != 0) glDeleteTextures(1, intArrayOf(liveryTex), 0)
         glDeleteTextures(1, intArrayOf(jerseyTex), 0)
     }
@@ -636,7 +645,8 @@ internal class BikeRig(
         frameMesh.drawSingle(chassisMat)
 
         // Front & rear wheels
-        for (rear in booleanArrayOf(false, true)) {
+        for (wheel in 0..1) {
+            val rear = wheel == 1
             Matrix.translateM(wMat, 0, chassisMat, 0, 0f, 0.36f, if (rear) 0.79f else -0.79f)
             if (!rear && steer != 0f) Matrix.rotateM(wMat, 0, -steer * 5.4f, 0f, 1f, 0f)
             Matrix.rotateM(wMat, 0, wheelRot * 57.29578f, 1f, 0f, 0f)
@@ -792,7 +802,8 @@ internal class BikeRig(
         glUniform3f(unlit.u("uGain"), 1.65f, 1.35f, 1.45f)
         glUniform4f(unlit.u("uFog"), 0f, 0f, 0f, 0f)
         ledMesh.drawSingle(chassisMat)
-        for (rear in booleanArrayOf(false, true)) {
+        for (wheel in 0..1) {
+            val rear = wheel == 1
             Matrix.translateM(wMat, 0, chassisMat, 0, 0f, 0.36f, if (rear) 0.79f else -0.79f)
             if (!rear && steer != 0f) Matrix.rotateM(wMat, 0, -steer * 5.4f, 0f, 1f, 0f)
             Matrix.rotateM(wMat, 0, wheelRot * 57.29578f, 1f, 0f, 0f)
@@ -801,10 +812,10 @@ internal class BikeRig(
 
         // 7. Report world-space exhaust nozzles & taillight flare
         if (onExhaust != null) {
-            val lNoz = FloatArray(4); val rNoz = FloatArray(4)
-            Matrix.multiplyMV(lNoz, 0, chassisMat, 0, floatArrayOf(-0.37f, 0.64f, 1.01f, 1f), 0)
-            Matrix.multiplyMV(rNoz, 0, chassisMat, 0, floatArrayOf(0.37f, 0.64f, 1.01f, 1f), 0)
-            onExhaust(lNoz, rNoz)
+            // Joint matrices are scratch space after the rider has been drawn.
+            Matrix.multiplyMV(jMat, 0, chassisMat, 0, leftNozzle, 0)
+            Matrix.multiplyMV(eMat, 0, chassisMat, 0, rightNozzle, 0)
+            onExhaust(jMat, eMat)
         }
         if (onTailFlare != null) {
             val tf = FloatArray(4)
@@ -812,12 +823,13 @@ internal class BikeRig(
             onTailFlare(tf, if (boost) 1.15f else 0.85f)
         }
         if (boost && onFlame != null) {
-            for (d in intArrayOf(-1, 1)) {
-                val fMat = FloatArray(16)
+            for (d in -1..1 step 2) {
+                val fMat = wMat
                 Matrix.translateM(fMat, 0, chassisMat, 0, d * 0.37f, 0.64f, 1.01f)
                 Matrix.rotateM(fMat, 0, d * 3.4f, 0f, 1f, 0f)
                 Matrix.rotateM(fMat, 0, 3.9f, 1f, 0f, 0f)
                 val len = (if (index == 0) 1.72f else 1.24f) + 0.14f * sin(time * 48f + d)
+                Matrix.scaleM(fMat, 0, 1f, 1f, len)
                 onFlame(fMat, len)
             }
         }

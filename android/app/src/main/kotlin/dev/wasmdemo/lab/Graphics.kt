@@ -31,7 +31,6 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
     private var ribbons: RibbonTrails? = null
     private var fx: ImpactFx? = null
     private var screenFx: ScreenFx? = null
-    private val proxyList = InstanceList(8)
     val chase = ChaseCamera()
 
     private var vpW = 1080
@@ -48,7 +47,6 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
     private val screenPt = FloatArray(4)
 
     fun init() {
-        releaseAll()
         shaders = ShaderLib()
         whiteTex = uploadTexture(createSolidBitmap(-1), mipmap = false)
         noiseTex = noiseTexture256(951)
@@ -253,8 +251,10 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
         val rb = ribbons!!
         val pfx = fx!!
         sfx.clearFlames()
+        val proxyList = ma.proxyList
         proxyList.clear()
         val cutoff = 42f + tier * 20f
+        // Light uniforms belong to the lit program and survive shader switches.
         ts.prepareRiderLights(sh, chase.eyeX, chase.eyeY, chase.eyeZ, vp)
 
         val count = if (plan.solo || podium) 1 else 8
@@ -319,7 +319,6 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
                 sq.drawSingle(mv, 1f, 1f, 1f, sAlpha)
                 glDepthMask(true)
                 glDisable(GL_BLEND)
-                ts.prepareRiderLights(sh, chase.eyeX, chase.eyeY, chase.eyeZ, vp)
             }
 
             var tipSeen = false
@@ -343,11 +342,10 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
             if (!plan.replay && (dt > 0f || events != 0)) {
                 pfx.emitBike(i, events, s[base + 10], lean, s[base + 12], spd, bst, crash > 0f, rootMat[12], rootMat[13], rootMat[14], fxX, fxZ, dt, tier, if (i == 0) touchdown else 0f)
             }
-            ts.prepareRiderLights(sh, chase.eyeX, chase.eyeY, chase.eyeZ, vp)
-
             // Collect projected screen coords for rival floating badges (only rivals within 5..75m ahead!)
             if (i > 0 && d in 3f..72f) {
-                Matrix.multiplyMV(screenPt, 0, vp, 0, floatArrayOf(rootMat[12], rootMat[13] + 2.1f, rootMat[14], 1f), 0)
+                mv[0] = rootMat[12]; mv[1] = rootMat[13] + 2.1f; mv[2] = rootMat[14]; mv[3] = 1f
+                Matrix.multiplyMV(screenPt, 0, vp, 0, mv, 0)
                 if (screenPt[3] > 0.1f) {
                     val nx = screenPt[0] / screenPt[3]
                     val ny = screenPt[1] / screenPt[3]
@@ -360,7 +358,7 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
 
         // Distant proxy rival silhouettes
         if (proxyList.count > 0) {
-            ts.prepareRiderLights(sh, chase.eyeX, chase.eyeY, chase.eyeZ, vp)
+            sh.lit.use()
             glBindTexture(GL_TEXTURE_2D, whiteTex)
             glUniform4f(sh.lit.u("uMat"), 0.55f, 0.2f, 0f, 0f)
             proxyList.draw(ma.proxyMesh.vbo, ma.proxyMesh.vertexCount, instanced)
@@ -384,7 +382,7 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
                 glUniformMatrix4fv(gsh.u("uMVP"), 1, false, mvp, 0)
                 glUniformMatrix4fv(gsh.u("uMV"), 1, false, mv, 0)
                 glUniform1f(gsh.u("uFade"), fade)
-                hero.ghostMesh.drawSingle(rootMat)
+                hero.ghostMesh?.drawSingle(rootMat)
                 glDepthMask(true)
                 glDisable(GL_BLEND)
             }

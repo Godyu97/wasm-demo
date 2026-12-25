@@ -65,28 +65,24 @@ internal data class Hud(
     val endedWon: Boolean = false,
 )
 
-private data class Restart(val plan: RacePlan?, val generation: Int)
-
 internal class GameRenderer(
     private val mode: Experiment,
-    assets: AssetManager,
-    instanced: Boolean,
+    private val assets: AssetManager,
+    private val instanced: Boolean,
     private val store: MotoStore,
+    private val session: RaceSession?,
     private val onFirstFrame: () -> Unit = {},
     private val onFpsSample: (Int) -> Unit = {},
     private val report: (Hud, Boolean) -> Unit,
 ) : GLSurfaceView.Renderer, AutoCloseable {
-    private val graphics = Graphics(assets, instanced)
+    private lateinit var graphics: Graphics
     @Volatile private var glReady = false
     @Volatile private var firstFrameSent = false
     private var sandbox: Sandbox? = null
     private var arena: Battle? = null
-    private var race: Circuit? = null
-    private var road: Road? = null
+    private val owner = session?.attach()
     private var previewRoadId = -1
-    private var gates = floatArrayOf()
     private var data = floatArrayOf()
-    private var guidanceBuf = floatArrayOf()
     private var last = 0L
     private var notified = 0L
     private var frames = 0
@@ -99,8 +95,9 @@ internal class GameRenderer(
     private var historySent = false
     private val held = AtomicInteger()
     private val pressed = AtomicInteger()
-    private val restart = AtomicReference<Restart?>(Restart(null, 0))
-    private var active = Restart(null, 0)
+    private val restart = AtomicInteger(0)
+    private var activeGeneration = -1
+    private var closed = false
     private var population = 50
     private var wave = 0f
     private var radius = 0f
@@ -109,22 +106,9 @@ internal class GameRenderer(
     private val seek = AtomicReference<Float?>(null)
     fun seek(fraction: Float) = seek.set(fraction.coerceIn(0f, 1f))
     private var elapsed = 0f
-    private var podiumTime = 0f
     private var damage = 0f
-    private var countdown = 0f
-    private var armed = false
-    private var result: RaceResult? = null
-    private var recording: Trace? = null
-    private var reference: Trace? = null
-    private val ghost = FloatArray(6)
     private var tone = 0
-    private var lastEvents = 0
-    private var notice = ""
-    private var noticeUntil = 0f
-    private val speedHistory = ArrayList<Float>(512)
     private val riderTags = ArrayList<RiderTag>(8)
-    private var ghostDist = -1f
-    private var lastLapSeen = 1
 
     @Volatile var density = 50
     @Volatile var yaw = 0f
@@ -133,8 +117,6 @@ internal class GameRenderer(
     @Volatile var preview = store.setup()
     @Volatile var garageDetail = false
     @Volatile var showTracks = false
-    @Volatile var playback = 1f
-    @Volatile var replayOrbit = false
     @Volatile var qualityTier = 2
     @Volatile var steer = 0f
     @Volatile var touchAxis: Float? = null
@@ -162,15 +144,20 @@ internal class GameRenderer(
         forward = 0f
     }
 
-    fun reset(plan: RacePlan?, generation: Int) {
+    fun reset(plan: RacePlan?): Int {
         clearInput()
-        restart.set(Restart(plan, generation))
+        return session?.reset(owner!!, plan) ?: restart.incrementAndGet()
     }
 
     @Synchronized override fun close() {
+        closed = true
+        session?.detach(owner!!)
+        closeExperiments()
+    }
+
+    private fun closeExperiments() {
         sandbox?.close(); sandbox = null
         arena?.close(); arena = null
-        race?.close(); race = null
     }
 
     fun releaseGl() {
@@ -188,26 +175,19 @@ internal class GameRenderer(
         }
     }
 
-    private fun start(request: Restart) {
-        close()
-        active = request
+    private fun start(generation: Int) {
+        closeExperiments()
+        activeGeneration = generation
         ready = true
         seek.set(null)
         ended = false
         historySent = false
         elapsed = 0f
-        podiumTime = 0f
         last = 0L
         notified = 0L
         data = floatArrayOf()
-        result = null
         damage = 0f
-        noticeUntil = 0f
-        lastEvents = 0
-        speedHistory.clear()
         riderTags.clear()
-        ghostDist = -1f
-        lastLapSeen = 1
         when (mode) {
             Experiment.PHYSICS -> sandbox = Sandbox()
             Experiment.ARENA -> {
@@ -218,26 +198,7 @@ internal class GameRenderer(
                 population = density
                 arena = Battle(population.toUInt())
             }
-            Experiment.MOTO -> {
-                recording = null
-                reference = null
-                road = null
-                graphics.resetMotoFx()
-                val plan = request.plan ?: return
-                val s = plan.setup
-                countdown = if (plan.replay) 0f else 3f
-                armed = false
-                val r = Circuit(s.track.toUByte())
-                race = r
-                r.configure(s.track.toUByte(), s.weapon.toUByte(), s.level.toUByte(), s.laps.toUByte(), plan.solo, s.tune.toUByte())
-                data = r.frame(0.0, 0u, 0u, 0f).floats()
-                road = Road(r.road().floats(), data[2], data[7])
-                gates = r.gates().floats()
-                if (plan.solo) {
-                    reference = store.ghost(plan, data[2])
-                    if (!plan.replay) recording = Trace().apply { record(data, data[9]) }
-                }
-            }
+            Experiment.MOTO -> graphics.resetMotoFx()
             else -> error("Unsupported scene")
         }
     }
@@ -245,12 +206,16 @@ internal class GameRenderer(
     private fun fail(error: Throwable) {
         failed = true
         Log.e("RustArcade", "Scene failed", error)
-        report(Hud("本机无法启动该实验", failed = true, ended = true, generation = active.generation), false)
+        report(Hud("本机无法启动该实验", failed = true, ended = true, generation = activeGeneration), false)
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         try {
+            // A new EGL context owns a new set of names. Never delete stale
+            // names in the new context, even when the renderer was preserved.
+            graphics = Graphics(assets, instanced)
             graphics.init()
+            last = 0L
             glReady = true
             previewRoadId = -1
         } catch (e: Exception) {
@@ -312,107 +277,33 @@ internal class GameRenderer(
         return fired and 14 != 0 || data[2] < hp
     }
 
-    private fun drive(r: Circuit, plan: RacePlan, dt: Float, keys: Int, edge: Int): Boolean {
-        val track = road!!
+    private fun drive(round: MotoRound, dt: Float, keys: Int, edge: Int): Boolean {
+        round.prepare(store)
         val start = System.nanoTime()
-        var feedback = false
-        var frameEvents = 0
-        val trace = reference
-        if (plan.replay) {
-            if (trace == null) ended = true
-            else {
-                val targetSeek = seek.getAndSet(null)
-                val time = targetSeek?.let { it * trace.duration } ?: if (paused) data[0] else min(trace.duration, data[0] + dt * playback)
-                trace.pose(time, ghost)
-                data[0] = time
-                data[9] = track.sample(ghost[1], 1) + ghost[4]
-                data[15] = ghost[3]
-                data[16] = ghost[5]
-                data[17] = ghost[1]
-                data[18] = ghost[2]
-                ended = time >= trace.duration
-            }
-        } else if (!ended && !paused) {
-            val before = countdown
-            if (before > 0 && before <= 1 && edge and 16 != 0) armed = true
-            countdown = max(0f, before - dt)
-            val cueChanged = ceil(countdown) != ceil(before)
-            feedback = cueChanged
-            if (cueChanged || (countdown == 3f && frames == 0)) tone = if (countdown > 0) 440 else 880
-            if (countdown == 0f) {
-                val gas = if (plan.setup.auto) 4 else 0
-                val launch = if (before > 0 && armed) 512 else 0
-                val axis = touchAxis ?: steer
-                val turn = axis * (1f + (plan.setup.sensitivity - 1) * .42f * (1f - abs(axis)))
-                data = r.frame((dt - before).toDouble(), ((keys and 127) or gas).toUInt(), (edge or launch).toUInt(), turn).floats(data)
-                if (plan.solo) recording?.record(data, track.sample(data[17], 1))
-                if (data[0] >= speedHistory.size * 0.2f) speedHistory.add(data[16] * 3.6f)
-                val events = data[32].toInt()
-                frameEvents = events
-                val curLap = data[37].toInt()
-                val lapCue = if (curLap > lastLapSeen) { lastLapSeen = curLap; "第 $curLap 圈" } else null
-                tone = when {
-                    events and 2 != 0 -> 145
-                    events and (4 or 1) != 0 -> 165
-                    events and 131072 != 0 -> 920
-                    events and 65536 != 0 -> 880
-                    events and 4096 != 0 -> 820
-                    events and 16 != 0 -> 680
-                    events and 8 != 0 -> 266
-                    events and 512 != 0 -> 540
-                    events and 16384 != 0 -> 960
-                    else -> tone
-                }
-                val message = when {
-                    events and 32768 != 0 -> "完美起步"
-                    events and 131072 != 0 -> "漂移涡轮！"
-                    events and 65536 != 0 -> "精准压弯  +12 氮气"
-                    events and 4096 != 0 -> "加速门  +14"
-                    events and 16384 != 0 -> "尾流超车"
-                    events and 8192 != 0 -> "尾流加速"
-                    events and 2 != 0 -> "摔车"
-                    events and 8 != 0 -> "命中"
-                    events and 16 != 0 -> "获得补给"
-                    events and 32 != 0 -> "电磁脉冲"
-                    events and 64 != 0 -> "车身修复"
-                    before > 0 -> "GO!"
-                    lapCue != null -> lapCue
-                    else -> null
-                }
-                if (message != null) {
-                    notice = message
-                    noticeUntil = elapsed + 0.95f
-                }
-                if (events and 7 != 0) damage = 0.21f
-                feedback = feedback || events and (31 or 4096 or 32 or 131072) != 0
-                ended = data[4] > 0
-                if (ended) result = store.finish(plan, data, r.results().floats(), recording)
-            }
-        }
-        lastEvents = frameEvents
-        val pace = if (!plan.replay && trace != null && data[0] <= trace.duration) {
-            trace.pose(data[0], ghost)
-            ghostDist = ghost[1]
-            ghost
-        } else {
-            ghostDist = -1f
-            null
-        }
+        val feedback = round.advance(store, dt, paused, frames == 0, keys, edge, touchAxis ?: steer, seek.getAndSet(null))
         simTime += System.nanoTime() - start
-        if (ended && !plan.replay) podiumTime += dt
-        val stepDt = if (paused || (ended && !plan.replay)) 0f else dt
+        ended = round.ended
+        damage = round.damage
+        tone = round.tone
+        val podium = ended && !round.plan.replay
         graphics.moto(
-            data, track, gates, plan, pace, countdown, stepDt, elapsed,
-            podium = ended && !plan.replay, podiumTime = podiumTime,
-            replayOrbit = replayOrbit, tier = qualityTier, outTags = riderTags,
+            round.data, round.road, round.gates, round.plan, round.pace, round.countdown,
+            if (paused || podium) 0f else dt, round.elapsed,
+            podium = podium, podiumTime = round.podiumTime,
+            replayOrbit = round.replayOrbit, tier = qualityTier, outTags = riderTags,
         )
         return feedback
     }
 
     @Synchronized override fun onDrawFrame(gl: GL10?) {
-        if (failed) return
+        if (failed || closed || !glReady) return
+        if (session != null) session.frame(owner!!) { round, generation -> drawFrame(round, generation) }
+        else drawFrame(null, restart.get())
+    }
+
+    private fun drawFrame(round: MotoRound?, generation: Int) {
         try {
-            restart.getAndSet(null)?.let { start(it) }
+            if (activeGeneration != generation) start(generation)
             val now = System.nanoTime()
             val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.1f)
             val simDt = if (paused || ended) 0f else dt
@@ -420,8 +311,10 @@ internal class GameRenderer(
                 sampleStart = now; frames = 0; simTime = 0L; fps = 0; simMs = 0f
             }
             last = now
-            elapsed += if (mode == Experiment.MOTO && active.plan == null) dt else if (paused) 0f else dt
-            damage = max(0f, damage - simDt)
+            if (round == null) {
+                if (mode == Experiment.MOTO || !paused) elapsed += dt
+                damage = max(0f, damage - simDt)
+            }
             tone = 0
             val keys = held.get()
             val edge = if (simDt == 0f && !paused && !ended) 0 else pressed.getAndSet(0)
@@ -434,8 +327,7 @@ internal class GameRenderer(
                 }
                 Experiment.ARENA -> battle(arena!!, simDt, keys or edge)
                 else -> {
-                    val plan = active.plan
-                    if (plan == null) {
+                    if (round == null) {
                         val cfg = preview
                         if (showTracks && previewRoadId != cfg.track) {
                             Circuit(cfg.track.toUByte()).use { c ->
@@ -452,7 +344,7 @@ internal class GameRenderer(
                         }
                         return
                     }
-                    drive(race!!, plan, if (plan.replay) dt else simDt, keys, edge)
+                    drive(round, dt, keys, edge)
                 }
             }
             if (!firstFrameSent) {
@@ -468,9 +360,11 @@ internal class GameRenderer(
                 sampleStart = now
                 if (!paused && !ended) onFpsSample(fps)
             }
-            val replayTick = active.plan?.replay == true && now - notified > 60_000_000L
-            if (feedback || ended || tone != 0 || now - notified > 85_000_000L || replayTick) {
-                report(status().copy(fps = fps, ended = ended, tone = tone, ms = simMs, hurt = damage > 0f, generation = active.generation), feedback)
+            val replayTick = round?.plan?.replay == true && now - notified > 60_000_000L
+            if (notified == 0L || feedback || (ended && !historySent) || tone != 0 || (!ended && now - notified > 85_000_000L) || replayTick) {
+                val hud = round?.status(riderTags, ended && !historySent) ?: status()
+                historySent = ended
+                report(hud.copy(fps = fps, ended = ended, tone = tone, ms = simMs, hurt = damage > 0f, generation = activeGeneration), feedback)
                 notified = now
             }
         } catch (e: Exception) {
@@ -499,73 +393,6 @@ internal class GameRenderer(
                 hp = s[2],
             )
         }
-        val plan = active.plan!!
-        val item = s[28].toInt()
-        val delta = if (plan.solo && !plan.replay) reference?.let {
-            ((s[0] - it.atDistance(s[17])) * 1000f).roundToInt()
-        } else null
-        val summary = when {
-            plan.replay -> if (reference == null) "回放无效，请重新挑战" else "幽灵回放  ${raceTime(reference!!.duration)}"
-            plan.solo -> delta?.let { "幽灵  ${if (it > 0) "+" else "−"}${abs(it)} ms" } ?: "计时挑战  首次挑战"
-            else -> "第 ${s[1].toInt()} / 8  ·  ${s[37].toInt()} / ${s[3].toInt()} 圈"
-        }
-        val cue = when {
-            countdown > 0f -> if (armed) "已蓄力" else ceil(countdown).toInt().toString()
-            elapsed < noticeUntil -> notice
-            else -> ""
-        }
-        val lamp = when {
-            countdown > 0f -> ceil(countdown).toInt().coerceIn(1, 3)
-            !plan.replay && s[0] < 0.72f -> -1
-            else -> 0
-        }
-        val dots = FloatArray(if (plan.solo) 1 else 8) { s[17 + 32 * it] }
-        val note = if (plan.replay) null else race?.guidance()?.let { raw ->
-            guidanceBuf = raw.floats(guidanceBuf)
-            guidanceBuf
-        }
-        val braking = note != null && note[2] > 0f
-        val driftCharge = (note?.getOrNull(5) ?: 0f).coerceIn(0f, 1f)
-        val corner = if (note != null && plan.setup.guide && s[0] > .8f && s[30] == 0f &&
-            note[1] != 0f && note[0] <= max(75f, s[16] * 2.15f)) {
-            val direction = if (note[1] < 0f) "↰" else "↱"
-            val distance = if (braking) "刹车" else "${ceil(note[0] / 5f).toInt() * 5} m"
-            "$direction  ${(abs(note[1]) / 5f).roundToInt() * 5} km/h   $distance"
-        } else ""
-        val won = ended && !plan.solo && result?.order?.firstOrNull() == 0
-        val history = if (ended && !historySent) {
-            historySent = true
-            speedHistory.toFloatArray()
-        } else floatArrayOf()
-        return Hud(
-            text = summary,
-            boost = s[24] > 0f,
-            result = result,
-            cue = cue,
-            corner = corner,
-            brake = braking,
-            apexes = if (note != null) "精准压弯  ${note[3].toInt()} / ${(note[4] * s[3]).toInt()}" else "",
-            countdownLamp = lamp,
-            hp = s[21],
-            nitro = s[23],
-            driftCharge = driftCharge,
-            progress = if (plan.replay && reference != null) (s[0] / reference!!.duration).coerceIn(0f, 1f) else (s[17] / (s[2] * s[3])).coerceIn(0f, 1f),
-            speed = (s[16] * 3.6f).toInt(),
-            slip = s[20],
-            timer = s[0],
-            position = s[1].toInt(),
-            lap = s[37].toInt(),
-            laps = s[3].toInt(),
-            weapon = s[25].toInt(),
-            item = item,
-            events = lastEvents,
-            road = road,
-            dots = dots,
-            ghostDist = ghostDist,
-            tags = if (riderTags.isEmpty()) emptyList() else riderTags.toList(),
-            history = history,
-            deltaMs = delta,
-            endedWon = won,
-        )
+        error("Missing simulation")
     }
 }

@@ -635,10 +635,7 @@ internal class ScreenFx {
     fun clearFlames() = flameInst.clear()
 
     fun addFlame(worldMat: FloatArray, length: Float) {
-        val m = worldMat.copyOf()
-        // Scale local +Z axis by flame length
-        m[8] *= length; m[9] *= length; m[10] *= length
-        flameInst.add(m, 1f, 1f, 1f, (length * 0.37f) % 1f)
+        flameInst.add(worldMat, 1f, 1f, 1f, (length * 0.37f) % 1f)
     }
 
     fun drawFlames(shaders: ShaderLib, viewMat: FloatArray, projMat: FloatArray, instanced: Boolean) {

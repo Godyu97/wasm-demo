@@ -4,6 +4,60 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MotoTest {
+    @Test fun smallWindowsKeepLabelsInsideMeasuredBounds() {
+        for (extent in listOf(0, 10, 248, 249, 480, 539, 540, 720, 1080)) {
+            for (fraction in listOf(0f, .1f, .5f, .9f, 1f)) {
+                assertTrue(tagOrigin(fraction, extent, 47, 160, 330) in 0..maxOf(0, extent - 47))
+                assertTrue(tagOrigin(fraction, extent, 135, 20, 96) in 0..maxOf(0, extent - 135))
+            }
+        }
+    }
+
+    @Test fun lineWindowIncludesEveryVisibleSegmentAcrossLapSeams() {
+        for (length in listOf(2568f, 3200f, 3800f, 3450f, 3050f, 4100f, 3650f)) {
+            val road = Road(FloatArray(1536 * 7), length, 8f)
+            for (s in listOf(-100f, 0f, 57f, length - 118f, length - 50f, length - .01f, 2 * length + .1f)) {
+                val included = BooleanArray(road.count)
+                road.visibleLine(s) { first, vertices ->
+                    assertEquals(0, first % 6)
+                    assertEquals(0, vertices % 6)
+                    for (i in first / 6 until (first + vertices) / 6) {
+                        assertFalse(included[i])
+                        included[i] = true
+                    }
+                }
+                assertTrue(included.count { it } in 1..73)
+                for (i in included.indices) {
+                    val d = road.delta(s, i * road.step)
+                    if (d <= 118f && d + road.step >= 2f) assertTrue(included[i])
+                }
+            }
+        }
+    }
+
+    @Test fun onlyTheCurrentSurfaceCanControlTheSameRound() {
+        val session = RaceSession()
+        val first = session.attach()
+        val plan = RacePlan(Event.QUICK, Setup())
+        val id = session.reset(first, plan)
+        val round = session.round!!
+        val second = session.attach()
+        session.detach(first)
+        session.reset(first, null)
+        session.frame(first) { _, _ -> fail("Detached surface still owns the race") }
+        var draws = 0
+        session.frame(second) { active, generation ->
+            assertSame(round, active)
+            assertEquals(id, generation)
+            draws++
+        }
+        assertEquals(1, draws)
+        session.reset(second, plan)
+        assertNotSame(round, session.round)
+        session.reset(second, null)
+        assertNull(session.round)
+    }
+
     private val order=(0..7).toList()
     @Test fun sevenRoutesHaveIndividualMedals() {
         assertEquals(7, circuits.size)

@@ -6,6 +6,7 @@ import { skylineTower, sponsorBoard, flightRing, orbitalSpire } from "./architec
 import { fallingPetals, landmarks } from "./landmarks";
 import { finishLine } from "./finish";
 import { asphalt } from "./asphalt";
+import { uploadInstances } from "./uploads";
 
 const white = new T.Color(0xffffff);
 const dark = new T.Color(0x231c2c);
@@ -466,7 +467,10 @@ export function coast(road: Road, id: number, art: Artwork) {
   const index = new Uint32Array(total + boundaries[7]);
   for (let i = 0; i < index.length; i++) index[i] = i % total;
   verge.geometry.setIndex(new T.BufferAttribute(index, 1));
-  root.add(surface.mesh(asphaltMat), verge, lit.mesh(reflect), signs.mesh(signMat));
+  // Let opaque bikes and scenery write depth before shading the road.
+  const pavement = surface.mesh(asphaltMat);
+  pavement.renderOrder = 1;
+  root.add(pavement, verge, lit.mesh(reflect), signs.mesh(signMat));
   const instances = Array.from(groups.values(), ({ source, entries }) => {
     const batch = new T.InstancedMesh(source.geometry, source.material, entries.length);
     batch.frustumCulled = false;
@@ -491,20 +495,14 @@ export function coast(road: Road, id: number, art: Artwork) {
       }
       const posArr = bikeLightPos.value;
       const attrArr = bikeLightAttr.value;
-      const limit = sim.solo ? 1 : RIDERS;
-      for (let i = 0; i < RIDERS; i++) {
+      const limit = sim.solo || tier === 0 ? 1 : RIDERS;
+      let lights = 0;
+      for (let i = 0; i < limit; i++) {
         const base = HEADER + i * STRIDE;
-        if (i >= limit || sim.now[base + Field.Finish]) {
-          posArr[i].set(0.5, 0, 0, 0);
-          attrArr[i].set(0, 0, 0, 0);
-          continue;
-        }
+        if (sim.now[base + Field.Finish]) continue;
         const dist = sim.value(Field.Distance, i);
         const deltaS = road.delta(s, dist);
-        if (deltaS < -35 || deltaS > 165) {
-          posArr[i].w = 0;
-          continue;
-        }
+        if (deltaS < -35 || deltaS > 165) continue;
         const offset = sim.value(Field.Offset, i);
         const u = 0.5 + (0.5 * offset) / edge;
         const height = Math.max(0, sim.value(Field.Y, i) - road.sample(dist, 1));
@@ -516,9 +514,15 @@ export function coast(road: Road, id: number, art: Artwork) {
             ? 1
             : 0;
         const headlightStrength = crash ? 0.15 : i === 0 ? 1 : 0.72;
-        posArr[i].set(u, deltaS, height, 1);
-        attrArr[i].set(boost, brake, crash, headlightStrength);
+        // Height and crash attenuation are constant across every road pixel.
+        const fade = Math.exp(-height * 0.45);
+        const contact = Math.exp(-height * 1.45) * (1 - 0.45 * crash);
+        posArr[lights].set(u, deltaS, fade, contact);
+        attrArr[lights].set(boost, brake, 1 - 0.65 * crash, headlightStrength);
+        lights++;
       }
+      // A negative fade terminates the compacted list, including zero lights.
+      if (lights < RIDERS) posArr[lights].z = -1;
       if (Math.abs(last - s) < 12) return;
       last = s;
       const first = Math.floor(road.wrap(s - length) / length);
@@ -534,7 +538,7 @@ export function coast(road: Road, id: number, art: Artwork) {
           if (d > -65 && d < 530) batch.setMatrixAt(n++, e.m);
         }
         batch.count = n;
-        batch.instanceMatrix.needsUpdate = true;
+        uploadInstances(batch);
       }
       for (let i = 0; i < chunks.length; i++) {
         const gap = road.delta(s, (i + 0.5) * length);

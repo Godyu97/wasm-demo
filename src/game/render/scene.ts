@@ -11,6 +11,7 @@ import { Lens, flowExhaustColor, pickups, ribbons, skidMarks, slipstream } from 
 import { racingLine, paceBike } from "./line";
 import { chaseCamera } from "./chase";
 import { contact, particles, type Contact } from "./impact";
+import { uploadInstances } from "./uploads";
 
 export function buildScene(
   scene: T.Scene,
@@ -120,7 +121,7 @@ export function buildScene(
       if (nodes[i].visible)
         bikes[i].update(sim, step, time, i ? 0 : lens.burst.value, i ? 0 : touchdown);
     }
-    distant.instanceMatrix.needsUpdate = true;
+    uploadInstances(distant);
     for (let i = 0; i < bikes.length; i++) {
       const b = bikes[i],
         base = HEADER + i * STRIDE,

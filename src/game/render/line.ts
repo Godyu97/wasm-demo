@@ -3,6 +3,7 @@ import type { Session } from "../session";
 import { Field as F, HEADER, Signal, type Simulation } from "../simulation";
 import { reference } from "../progress";
 import { Parts, Triangles } from "./geometry";
+import { uploadInstances } from "./uploads";
 import type { racer } from "./rider";
 
 function gateArchGeometry() {
@@ -115,6 +116,8 @@ export function racingLine(sim: Simulation) {
     );
   }
   const guide = track.mesh(paint);
+  const step = road.length / road.count;
+  const span = Math.ceil(118 / step) + 1;
   group.add(guide);
 
   // 3D Instanced Boost Gates: 2 draw calls total (metallic chevron arch + emissive strips).
@@ -173,6 +176,13 @@ export function racingLine(sim: Simulation) {
     group,
     update(distance: number, enabled: boolean, dt = 0.016) {
       guide.visible = enabled;
+      if (enabled) {
+        // The shader only paints the next 118 m. A range can't wrap, so let
+        // the shader handle the short stretch straddling the finish line.
+        const start = Math.floor(road.wrap(distance) / step);
+        if (start + span <= road.count) guide.geometry.setDrawRange(start * 6, span * 6);
+        else guide.geometry.setDrawRange(0, road.count * 6);
+      }
       originM.value = distance;
       velocity.value = sim.value(F.Speed);
       const hitGate = !!(sim.now[HEADER + F.Events] & Signal.Gate);
@@ -211,8 +221,8 @@ export function racingLine(sim: Simulation) {
         count++;
       }
       archMesh.count = stripMesh.count = count;
-      archMesh.instanceMatrix.needsUpdate = stripMesh.instanceMatrix.needsUpdate = true;
-      if (count > 0) stripMesh.instanceColor!.needsUpdate = true;
+      uploadInstances(archMesh);
+      uploadInstances(stripMesh);
     },
   };
 }

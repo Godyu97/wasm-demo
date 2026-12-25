@@ -857,7 +857,7 @@ internal class InstanceList(capacity: Int) {
     private var buf = floatBuf(capacity * 16)
     var count = 0
         private set
-    private val vbo = IntArray(1).also { glGenBuffers(1, it, 0) }
+    private val vbo = IntArray(1)
     private var uploaded = false
 
     fun clear() {
@@ -891,7 +891,12 @@ internal class InstanceList(capacity: Int) {
 
     fun draw(meshVbo: Int, vertexCount: Int, instanced: Boolean, first: Int = 0, drawCount: Int = vertexCount) {
         if (count == 0 || drawCount <= 0) return
-        if (!uploaded) {
+        // Only allocate on the drawing thread. Singletons and ES 2 use constant
+        // attributes directly from buf, also safe if buffer creation fails.
+        val batch = instanced && count > 1
+        if (batch && vbo[0] == 0) glGenBuffers(1, vbo, 0)
+        val useVbo = batch && vbo[0] != 0
+        if (useVbo && !uploaded) {
             buf.flip()
             glBindBuffer(GL_ARRAY_BUFFER, vbo[0])
             glBufferData(GL_ARRAY_BUFFER, count * 64, buf, GL_DYNAMIC_DRAW)
@@ -908,7 +913,7 @@ internal class InstanceList(capacity: Int) {
         glVertexAttribPointer(2, 2, GL_FLOAT, false, VERTS_STRIDE_BYTES, 24)
         glEnableVertexAttribArray(3)
         glVertexAttribPointer(3, 3, GL_FLOAT, false, VERTS_STRIDE_BYTES, 32)
-        if (instanced && count > 1) {
+        if (useVbo) {
             glBindBuffer(GL_ARRAY_BUFFER, vbo[0])
             for (i in 0..3) {
                 glEnableVertexAttribArray(4 + i)
@@ -934,7 +939,11 @@ internal class InstanceList(capacity: Int) {
         glBindBuffer(GL_ARRAY_BUFFER, 0)
     }
 
-    fun dispose() = glDeleteBuffers(1, vbo, 0)
+    fun dispose() {
+        if (vbo[0] != 0) glDeleteBuffers(1, vbo, 0)
+        vbo[0] = 0
+        uploaded = false
+    }
 }
 
 internal class StaticMesh(data: FloatBuffer, val vertexCount: Int) {

@@ -97,7 +97,7 @@ export function asphalt(id: number, art: Artwork, roadLength: number, roadWidth:
   });
   const reflection = { value: 2 };
   const playerS = { value: 0 };
-  const bikeLightPos = { value: Array.from({ length: 8 }, () => new T.Vector4(0.5, 0, 0, 0)) };
+  const bikeLightPos = { value: Array.from({ length: 8 }, () => new T.Vector4(0.5, 0, -1, 0)) };
   const bikeLightAttr = { value: Array.from({ length: 8 }, () => new T.Vector4(0, 0, 0, 0)) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.tier = reflection;
@@ -151,16 +151,15 @@ export function asphalt(id: number, art: Artwork, roadLength: number, roadWidth:
           vec3 lightAcc=vec3(0.);
           for(int i=0;i<8;i++){
             vec4 bPos=bikeLightPos[i];
-            if(bPos.w<.5) continue;
-            if(i>0 && tier<.5) continue;
+            if(bPos.z<0.) break;
             float dz=fragDeltaS-bPos.y;
             float dxRaw=(p.x-bPos.x)*roadWidth;
             if(dz<-16. || dz>34. || abs(dxRaw)>7.5) continue;
             float dx=(u-bPos.x)*roadWidth;
             vec4 bAttr=bikeLightAttr[i];
-            float hFade=exp(-bPos.z*.45);
-            float alive=1.-.65*bAttr.z;
-            float ao=exp(-(dxRaw*dxRaw*2.3+dz*dz*.52))*exp(-bPos.z*1.45)*(1.-.45*bAttr.z);
+            float hFade=bPos.z;
+            float alive=bAttr.z;
+            float ao=exp(-(dxRaw*dxRaw*2.3+dz*dz*.52))*bPos.w;
             shadowAcc=max(shadowAcc,ao*.64);
             if(dz>-.4 && dz<34.){
               float fwd=smoothstep(-.3,1.35,dz);

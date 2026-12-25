@@ -10,6 +10,16 @@ internal class Road(val table: FloatArray, val length: Float, val width: Float) 
     val count = table.size / 7
     val step = length / count
     fun wrap(d: Float) = (d % length + length) % length
+    // The racing-line shader fades to zero outside [2, 118] metres.
+    // Include a segment on either side and split at the start/finish seam.
+    inline fun visibleLine(player: Float, draw: (first: Int, vertices: Int) -> Unit) {
+        val first = (floor(wrap(player + 2f) / step).toInt() + count - 1) % count
+        val span = min(count, ceil(116f / step).toInt() + 3)
+        val head = min(count - first, span)
+        draw(first * 6, head * 6)
+        if (head < span) draw(0, (span - head) * 6)
+    }
+
     fun delta(from: Float, to: Float) = wrap(to - from + length / 2f) - length / 2f
     fun sample(d: Float, k: Int): Float {
         val pos = wrap(d) / step
@@ -1782,7 +1792,9 @@ internal class TrackScene(
                 glUniform1f(rl.u("uLengthM"), road.length)
                 glUniform1f(rl.u("uVelocity"), state[16])
                 glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-                lineMesh.drawSingle(idMat)
+                road.visibleLine(playerDist) { first, vertices ->
+                    lineMesh.drawSingle(idMat, first = first, count = vertices)
+                }
             }
             // Floor chevrons
             unlit.use()

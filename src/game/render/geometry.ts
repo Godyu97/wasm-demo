@@ -1,6 +1,7 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { uploadInstances } from "./uploads";
 
 export const TAU = 2 * Math.PI;
 export function random(seed: number) {
@@ -215,7 +216,7 @@ export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
         lights.setMatrixAt(lights.count++, flares[i].matrixWorld);
       }
     });
-    lights.instanceMatrix.needsUpdate = true;
+    uploadInstances(lights);
     batches.forEach((b, j) => {
       let n = 0;
       const slot = b.geometry.getAttribute("riderSlot");
@@ -226,11 +227,10 @@ export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
         slot?.setX(n, i);
         b.setMatrixAt(n++, mesh.matrixWorld);
       });
-      if (slot) slot.needsUpdate = true;
+      if (slot && n) slot.needsUpdate = true;
       b.count = n;
       b.visible = n > 0;
-      b.instanceMatrix.needsUpdate = true;
-      if (b.instanceColor) b.instanceColor.needsUpdate = true;
+      uploadInstances(b);
     });
   };
 }

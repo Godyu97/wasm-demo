@@ -162,6 +162,7 @@ The chase camera looks into corners and banks with the rider. Nitro widens the v
 │   └── wasm/               Existing lab WASM module
 ├── tests/wasm.test.mjs
 ├── tests/progress.test.mjs
+├── tests/moto-render.test.mjs
 ├── docs/moto-art.md       Art direction, asset credits and generation prompts
 ├── docs/wasm-lab.md
 ├── public/moto/            Local WebP textures for the garage and races
@@ -196,14 +197,15 @@ The bikes and circuits combine procedural geometry and Canvas graphics with loca
 ```sh
 pnpm test:engine
 pnpm build:wasm
-pnpm test:wasm
-node --test tests/progress.test.mjs
+pnpm test:moto
 pnpm lint
 pnpm build
 pnpm start
 ```
 
 The tests cover fixed-step consistency, short inputs, attack timing, hit-stop, items, recovery, contiguous memory views, unit quaternions and a winning race replay. They also check standing starts, analog inputs, vehicle setups, gate chains, drafting, solo and cup rules, save recovery, scoring, medals and ghost interpolation. The 120 Hz simulation rate is independent of the display rate.
+
+`pnpm test:moto` runs the WASM, progression and rendering tests, including partial GPU uploads, circular buffers and resolution changes. See [Moto measurements](docs/moto-performance.md) for the comparison and [Android verification](docs/android.md#摩托竞速回归检查) for the device checks.
 
 The previous lab and arena remain available at [the lab](http://127.0.0.1:3456/lab) and [the arena](http://127.0.0.1:3456/arena). Use `pnpm build:lab` to rebuild their separate module. See [WASM lab documentation](docs/wasm-lab.md).
 
@@ -219,27 +221,47 @@ Production build, headless Chrome with ANGLE Vulkan on Intel UHD 770 (RPL-S), 19
 
 These initial runs preceded the final road geometry culling and jump tuning. A second 60-second Orbital Spire run after those changes measured 56.8 FPS, 20.4 ms P95, 44–76 calls and a final width of 1401 px. The observed draw counts met the sub-100 budget. Sustained 60 FPS remains a target. Mobile touch layouts were exercised in Chrome emulation. Physical phones and high-refresh discrete GPUs still need measurements.
 
-To repeat the sample, launch the production build, select a route with three laps and hold the controls above. Inspect the WebGL renderer to confirm hardware acceleration. Run the following in the browser console and return focus to the game before the five-second warmup ends.
+### Measuring a race
+
+Launch the production build, select three laps and check the WebGL renderer for hardware acceleration. Run the following in the browser console, return focus to the game and hold W, K and L before the five-second warmup ends. Compare runs with matching internal resolution and quality. Callback intervals include browser scheduling. Draw calls are sampled about once per second.
 
 ```js
 setTimeout(async () => {
-  const canvas = document.querySelector("canvas");
-  const intervals = [], calls = [];
+  const canvas = document.querySelector(".rush canvas");
+  const intervals = [], calls = [], widths = new Set(), tiers = new Set();
+  let previous = window.__motoStats, changes = 0, width = canvas.width;
+  const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+  let stamp = await nextFrame();
   const start = performance.now();
-  let last = start;
+  let last = start, pixels = 0, rafOver25ms = 0;
   while (last - start < 60000) {
-    await new Promise(resolve => requestAnimationFrame(resolve));
+    const next = await nextFrame();
     const now = performance.now();
     intervals.push(now - last);
-    calls.push(Number(canvas.dataset.calls));
+    if (next - stamp > 25) rafOver25ms++;
+    stamp = next;
+    pixels += canvas.width * canvas.height;
+    if (width !== canvas.width) changes++;
+    width = canvas.width;
+    widths.add(width);
+    const stats = window.__motoStats;
+    if (stats && stats !== previous) {
+      previous = stats;
+      calls.push(stats.calls);
+      tiers.add(stats.tier);
+    }
     last = now;
   }
   intervals.sort((a, b) => a - b);
   console.table({
     fps: intervals.length * 1000 / (last - start),
-    p95: intervals[Math.floor(intervals.length * 0.95)],
-    minCalls: Math.min(...calls), maxCalls: Math.max(...calls),
-    width: canvas.width
+    p95: intervals[Math.ceil(intervals.length * 0.95) - 1],
+    p99: intervals[Math.ceil(intervals.length * 0.99) - 1],
+    over25ms: intervals.filter(t => t > 25).length,
+    rafOver25ms, frames: intervals.length, meanPixels: Math.round(pixels / intervals.length),
+    minCalls: calls.length ? Math.min(...calls) : null,
+    maxCalls: calls.length ? Math.max(...calls) : null,
+    widths: [...widths].join(", "), tiers: [...tiers].join(", "), changes
   });
 }, 5000);
 ```

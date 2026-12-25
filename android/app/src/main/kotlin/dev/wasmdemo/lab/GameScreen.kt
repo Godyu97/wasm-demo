@@ -10,6 +10,7 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.Surface as DisplaySurface
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -36,17 +37,19 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.*
@@ -323,25 +326,29 @@ private class DynamicScaler(
 @Composable
 fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Unit = {}) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val view = LocalView.current
+    val moto = mode == Experiment.MOTO
+    val session = if (moto) viewModel<RaceSession>() else null
+    val round = session?.round
+    val plan = round?.plan
     val hudState = remember { HudState() }
     var paused by remember { mutableStateOf(true) }
-    var started by remember { mutableStateOf(false) }
-    var generation by remember { mutableIntStateOf(0) }
+    var started by remember { mutableStateOf(plan != null) }
+    var generation by remember { mutableIntStateOf(session?.generation ?: 0) }
     val store = remember { MotoStore(context.getSharedPreferences("motorush.v1", 0)) }
     var cfg by remember { mutableStateOf(store.setup()) }
-    var plan by remember { mutableStateOf<RacePlan?>(null) }
     var density by remember { mutableIntStateOf(50) }
-    var playback by remember { mutableFloatStateOf(1f) }
+    var playback by remember(round) { mutableFloatStateOf(round?.playback ?: 1f) }
     var replayPaused by remember { mutableStateOf(false) }
-    var replayOrbit by remember { mutableStateOf(false) }
+    var replayOrbit by remember(round) { mutableStateOf(round?.replayOrbit ?: false) }
     var audio by remember { mutableStateOf(sound) }
     val es3 = remember { context.getSystemService(ActivityManager::class.java).deviceConfigurationInfo.reqGlEsVersion >= 0x30000 }
-    val moto = mode == Experiment.MOTO
     val arena = mode == Experiment.ARENA
     var zeroG by remember { mutableStateOf(false) }
     var appResumed by remember { mutableStateOf(true) }
     val surfaceResumed = remember { AtomicBoolean(true) }
+    val disposed = remember { AtomicBoolean(false) }
     val scalerHolder = remember { arrayOfNulls<DynamicScaler>(1) }
     val renderer = remember {
         GameRenderer(
@@ -349,21 +356,22 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             assets = context.assets,
             instanced = es3,
             store = store,
+            session = session,
             onFirstFrame = {
                 view.post {
-                    if (view.isAttachedToWindow) hudState.firstFrame = true
+                    if (!disposed.get() && view.isAttachedToWindow) hudState.firstFrame = true
                 }
             },
             onFpsSample = { fps ->
                 view.post {
-                    if (view.isAttachedToWindow && !paused) scalerHolder[0]?.onFpsSample(fps)
+                    if (!disposed.get() && view.isAttachedToWindow && !paused) scalerHolder[0]?.onFpsSample(fps)
                 }
             },
         ) { status, feedback ->
             view.post {
-                if (!view.isAttachedToWindow || (!status.failed && status.generation != generation)) return@post
+                if (disposed.get() || !view.isAttachedToWindow || (!status.failed && status.generation != generation)) return@post
                 hudState.apply(status)
-                if (status.ended && plan?.replay != true) paused = true
+                if (status.ended && session?.round?.plan?.replay != true) paused = true
                 if (feedback && !paused) {
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 }
@@ -388,10 +396,9 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
         renderer.qualityTier = cfg.quality
         scalerHolder[0]?.setQuality(cfg.quality)
     }
-    LaunchedEffect(replayOrbit) { renderer.replayOrbit = replayOrbit }
-
     DisposableEffect(surface) {
         onDispose {
+            disposed.set(true)
             // Only queue GL teardown if the GLThread is active; releaseGl() also checks EGL context.
             if (surfaceResumed.get()) {
                 surface.queueEvent { renderer.releaseGl() }
@@ -411,16 +418,22 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             renderer.paused = true
             paused = true
             renderer.clearInput()
+            // Once onPause returns the GL thread can no longer delete the old
+            // scene. Queue deletion before detaching on a configuration change.
+            if (activity?.isChangingConfigurations == true || activity?.isFinishing == true) {
+                surface.preserveEGLContextOnPause = false
+                surface.queueEvent { renderer.releaseGl() }
+            }
             surface.onPause()
         }
     }
     val preview = moto && plan == null
     val raceEnded by remember { derivedStateOf { hudState.ended } }
-    val podiumOrbit = moto && plan != null && plan?.replay != true && raceEnded
-    val keepAnimating = appResumed && (preview || podiumOrbit || !paused || (plan?.replay == true && !replayPaused))
+    val podiumOrbit = plan != null && !plan.replay && raceEnded
+    val keepAnimating = appResumed && (preview || podiumOrbit || (!paused && !replayPaused))
     LaunchedEffect(paused, replayPaused, generation, preview, podiumOrbit, appResumed) {
-        renderer.paused = if (plan?.replay == true) replayPaused else (paused && !preview && !podiumOrbit)
-        if (paused && !preview) renderer.clearInput()
+        renderer.paused = !keepAnimating
+        if (!keepAnimating) renderer.clearInput()
         surface.keepScreenOn = keepAnimating && !preview
         surface.renderMode = if (keepAnimating) GLSurfaceView.RENDERMODE_CONTINUOUSLY else GLSurfaceView.RENDERMODE_WHEN_DIRTY
         surface.requestRender()
@@ -447,13 +460,10 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
 
     fun reset(next: RacePlan?) {
         hudState.reset()
-        generation++
-        plan = next
+        generation = renderer.reset(next)
         replayPaused = false
-        replayOrbit = false
         started = !moto || next != null
         paused = !started
-        renderer.reset(next, generation)
         surface.requestRender()
     }
 
@@ -630,8 +640,8 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                             orbit = replayOrbit,
                             onSeek = { renderer.seek(it); surface.requestRender() },
                             onTogglePlay = { replayPaused = !replayPaused },
-                            onSpeed = { playback = it; renderer.playback = it },
-                            onOrbit = { replayOrbit = !replayOrbit },
+                            onSpeed = { playback = it; round.playback = it },
+                            onOrbit = { replayOrbit = !replayOrbit; round.replayOrbit = replayOrbit; surface.requestRender() },
                             onExit = { reset(null) },
                         )
                     } else {
@@ -726,28 +736,49 @@ private fun HurtAndLowHpOverlay(state: HudState, warnLowHp: Boolean, modifier: M
     }
 }
 
+// Keep part of the lane available even on short landscape and split-screen windows.
+internal fun tagOrigin(fraction: Float, extent: Int, size: Int, before: Int, after: Int): Int {
+    val free = (extent - size).coerceAtLeast(0)
+    val scale = min(1f, free * 0.7f / (before + after))
+    return (fraction * extent - size * 0.5f).roundToInt()
+        .coerceIn((before * scale).toInt(), free - (after * scale).toInt())
+}
+
 @Composable
 private fun RivalTagsOverlay(state: HudState) {
-    val tags = state.tags
-    if (tags.isEmpty()) return
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wPx = constraints.maxWidth.toFloat()
-        val hPx = constraints.maxHeight.toFloat()
-        val placed = ArrayList<Pair<Float, Float>>(4)
-        for (tag in tags.sortedBy { it.gapM }) {
-            if (placed.size >= 4) break
-            val sx = (tag.x * wPx).coerceIn(54f, wPx - 195f)
-            val sy = (tag.y * hPx).coerceIn(180f, hPx - 360f)
-            if (placed.any { (px, py) -> abs(sx - px) < 190f && abs(sy - py) < 58f }) continue
-            placed.add(sx to sy)
-            Box(
-                Modifier.offset { IntOffset((sx - 34f).roundToInt(), (sy - 20f).roundToInt()) }
-                    .background(panel.copy(0.62f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    if (state.tags.isEmpty()) return
+    val tags = state.tags.sortedBy { it.gapM }
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            for (tag in tags) {
+                Row(
+                    Modifier.background(panel.copy(0.62f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Box(Modifier.size(5.dp).background(Color(tag.color or 0xFF000000.toInt()), CircleShape))
-                    Text("${tag.name} ${tag.gapM}m", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("${tag.name} ${tag.gapM}m", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        },
+    ) { elements, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val labels = elements.map { it.measure(loose) }
+        layout(width, height) {
+            val placed = ArrayList<IntRect>(4)
+            for ((i, label) in labels.withIndex()) {
+                if (placed.size == 4) break
+                val tag = tags[i]
+                val x = tagOrigin(tag.x, width, label.width, 20, 96)
+                val y = tagOrigin(tag.y, height, label.height, 160, 330)
+                val rect = IntRect(x, y, x + label.width, y + label.height)
+                if (placed.none { it.overlaps(rect) }) {
+                    placed.add(rect)
+                    label.place(x, y)
                 }
             }
         }
@@ -1037,7 +1068,7 @@ private fun MotoCornerBadge(state: HudState) {
 private fun MotoPerfBadge(state: HudState) {
     val pct = (state.scale * 100f).roundToInt()
     Text(
-        "${if (state.fps > 0) "${state.fps}" else "—"} FPS · ${String.format(Locale.ROOT, "%.2f", state.ms)} ms · ${pct}%",
+        "${if (state.fps > 0) "${state.fps}" else "—"} FPS · 模拟 ${String.format(Locale.ROOT, "%.2f", state.ms)} ms · ${pct}%",
         Modifier.background(panel.copy(0.72f), CircleShape)
             .border(1.dp, cyan.copy(0.28f), CircleShape)
             .padding(horizontal = 8.dp, vertical = 2.dp),

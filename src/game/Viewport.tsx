@@ -13,6 +13,7 @@ import { garage } from "./render/garage";
 import { buildScene } from "./render/scene";
 import { Lens } from "./render/effects";
 import { Artwork } from "./render/art";
+import { RaceResolution } from "./render/resolution";
 import type { Session } from "./session";
 
 type Stage = {
@@ -28,7 +29,6 @@ declare global {
   }
 }
 
-const MAX_DPR = [0.85, 1, 1.35, 1.75];
 const BLUR_SCALE = [0, 0.5, 1, 1];
 const BLOOM_INTENSITY = [0.38, 0.46, 0.53, 0.58];
 const BLOOM_RADIUS = [0.46, 0.56, 0.66, 0.72];
@@ -87,28 +87,25 @@ export default function Viewport({ session, ready }: { session: Session; ready: 
     pipeRef.current = pipe;
 
     const size = { w: host.clientWidth || window.innerWidth, h: host.clientHeight || window.innerHeight };
-    const perf = {
-      elapsed: 0,
-      count: 0,
-      penalty: 0,
-      dpr: Math.min(1.35, window.devicePixelRatio || 1),
-      appliedDpr: -1,
-      lastCap: -1,
-      lastStill: false,
-      slow: 0,
-      fast: 0,
-    };
+    const resolution = new RaceResolution();
+    resolution.configure(sessionRef.current.config.quality, window.devicePixelRatio || 1, sessionRef.current.showroom);
+    let elapsed = 0, count = 0;
+    let frozen = false;
+    let guide = sessionRef.current.profile.guide;
+    let dirty = true;
 
+    const invalidate = () => { dirty = true; };
+    canvas.addEventListener("webglcontextrestored", invalidate);
     const resize = (w: number, h: number) => {
       if (w <= 0 || h <= 0) return;
+      dirty = true;
       size.w = w;
       size.h = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       composer.setSize(w, h, false);
     };
-    gl.setPixelRatio(perf.dpr);
-    perf.appliedDpr = perf.dpr;
+    gl.setPixelRatio(resolution.dpr);
     resize(size.w, size.h);
 
     const observer = new ResizeObserver((entries) => {
@@ -121,26 +118,33 @@ export default function Viewport({ session, ready }: { session: Session; ready: 
     let prev = performance.now();
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
-      const dt = Math.min((now - prev) / 1000, 0.1);
+      const interval = (now - prev) / 1000;
+      const dt = Math.min(interval, 0.1);
       prev = now;
       const s = sessionRef.current;
       s.pad.poll(s);
       const active = stageRef.current;
       if (!active || active.showroom !== s.showroom || (!s.showroom && active.track !== s.track)) return;
 
-      const cap = s.config.quality;
       const still = s.showroom || s.mode === "finished";
-      const tier = still ? cap : Math.max(0, cap - perf.penalty);
-      const maxDpr = MAX_DPR[tier] ?? 1;
-      const devDpr = window.devicePixelRatio || 1;
-      if (cap !== perf.lastCap || still !== perf.lastStill) {
-        perf.lastCap = cap;
-        perf.lastStill = still;
-        perf.dpr = Math.min(devDpr, maxDpr, perf.penalty && !still ? perf.dpr : Infinity);
+      const paused = !still && s.mode !== "racing";
+      const changed = resolution.configure(s.config.quality, window.devicePixelRatio || 1, still);
+      if (guide !== s.profile.guide) {
+        guide = s.profile.guide;
+        dirty = true;
       }
-      if (perf.dpr !== perf.appliedDpr) {
-        perf.appliedDpr = perf.dpr;
-        gl.setPixelRatio(perf.dpr);
+      // Keep polling the pad and advancing the rAF clock while paused, but
+      // redraw the frozen frame only for a changed view, stage or setting.
+      if (paused && frozen && !dirty && !changed && pipe.started && !s.resetView) return;
+      if (changed || !pipe.started || frozen !== paused || dirty || (!still && s.resetView)) {
+        elapsed = count = 0;
+        resolution.resetSamples();
+      }
+      frozen = paused;
+      dirty = false;
+      const { tier, dpr } = resolution;
+      if (dpr !== gl.getPixelRatio()) {
+        gl.setPixelRatio(dpr);
         composer.setSize(size.w, size.h, false);
       }
       const targetSamples = still && tier > 0 ? 4 : 0;
@@ -166,34 +170,21 @@ export default function Viewport({ session, ready }: { session: Session; ready: 
       const triangles = gl.info.render.triangles;
       gl.info.reset();
 
-      perf.elapsed += dt;
-      perf.count++;
-      if (perf.elapsed >= 1) {
-        const fps = perf.count / perf.elapsed;
-        window.__motoStats = { fps: Math.round(fps), calls, triangles, dpr: perf.dpr, tier };
-        if (s.mode === "racing") {
-          perf.slow = fps < 58 ? perf.slow + 1 : 0;
-          perf.fast = fps >= 59 ? perf.fast + 1 : 0;
-          if (perf.slow >= 2 && perf.dpr <= 0.69 && tier > 0) {
-            perf.penalty = cap - tier + 1;
-            perf.slow = 0;
-          }
-          if (perf.fast >= 6 && perf.penalty) {
-            perf.penalty--;
-            perf.fast = 0;
-          }
-          perf.dpr = Math.max(
-            0.68,
-            Math.min(devDpr, maxDpr, perf.dpr + (perf.slow >= 2 ? -0.1 : perf.fast >= 4 ? 0.05 : 0)),
-          );
-        }
-        perf.count = perf.elapsed = 0;
+      if (paused) return;
+      elapsed += interval;
+      count++;
+      if (elapsed >= 1) {
+        const fps = count / elapsed;
+        window.__motoStats = { fps: Math.round(fps), calls, triangles, dpr, tier };
+        if (s.mode === "racing") resolution.sample(fps);
+        count = elapsed = 0;
       }
     };
     raf = requestAnimationFrame(tick);
 
     return () => {
       cancelAnimationFrame(raf);
+      canvas.removeEventListener("webglcontextrestored", invalidate);
       observer.disconnect();
       stageRef.current?.stage.dispose();
       stageRef.current = null;
