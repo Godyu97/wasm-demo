@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+
+FROM node:24-bookworm-slim AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+
+FROM base AS builder
+WORKDIR /app
+
+RUN npm install -g pnpm@12.14.0
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/web/package.json apps/web/package.json
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile --store-dir /pnpm/store
+
+COPY assets ./assets
+COPY scripts/sync-assets.mjs ./scripts/sync-assets.mjs
+COPY apps/web ./apps/web
+
+# Inlined into client bundle at build time (override via --build-arg or compose .env).
+ARG NEXT_PUBLIC_MOTO_WS_URL=wss://localhost/ws
+ENV NEXT_PUBLIC_MOTO_WS_URL=$NEXT_PUBLIC_MOTO_WS_URL
+ENV NEXT_OUTPUT=standalone
+ENV NEXT_TELEMETRY_DISABLED=1
+
+RUN pnpm build
+
+FROM node:24-bookworm-slim AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3456
+
+RUN groupadd --system --gid 1001 nodejs \
+    && useradd --system --uid 1001 --gid nodejs nextjs
+
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
+
+USER nextjs
+
+EXPOSE 3456
+
+CMD ["node", "apps/web/server.js"]

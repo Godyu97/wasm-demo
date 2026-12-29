@@ -1,6 +1,15 @@
 import type { NextConfig } from "next";
+import { fileURLToPath } from "node:url";
+
+const standalone = process.env.NEXT_OUTPUT === "standalone";
 
 const nextConfig: NextConfig = {
+  ...(standalone
+    ? {
+        output: "standalone" as const,
+        outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
+      }
+    : {}),
   allowedDevOrigins: ["fedora.local"],
   devIndicators: false,
   cacheComponents: true,

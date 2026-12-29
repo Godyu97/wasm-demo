@@ -1,0 +1,48 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        NEXT_PUBLIC_MOTO_WS_URL: ${NEXT_PUBLIC_MOTO_WS_URL:-wss://localhost/ws}
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      HOSTNAME: ${WEB_HOST:-127.0.0.1}
+      PORT: ${WEB_PORT:-3456}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:' + (process.env.PORT || 3456) + '/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 10s
+    environment:
+      BIND_ADDR: ${SERVER_BIND:-127.0.0.1:3457}
+      TLS_DISABLED: "1"
+      ALLOW_SOLO_START: ${ALLOW_SOLO_START:-0}
+      # Behind an external reverse proxy (Nginx), all TCP connections share the proxy IP.
+      # Enforce per-client rate limiting in Nginx and keep these thresholds generous here.
+      MAX_CONNS_PER_IP: ${MAX_CONNS_PER_IP:-500}
+      MAX_ROOM_CREATES_PER_MIN: ${MAX_ROOM_CREATES_PER_MIN:-100}
+      MAX_INPUT_HZ: ${MAX_INPUT_HZ:-90}
+      RUST_LOG: ${RUST_LOG:-rust_server=info,warn}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${BIND_ADDR##*:}/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
