@@ -87,13 +87,13 @@
 
 逐一检查：
 
-- rust-engine/
-- rust-wasm/
-- src/game/
-- src/lib/
-- src/app/lab/
-- src/app/arena/
-- src/app/moto/
+- crates/engine/
+- crates/bindings-wasm/
+- apps/web/src/game/
+- apps/web/src/lib/
+- apps/web/src/app/lab/
+- apps/web/src/app/arena/
+- apps/web/src/app/moto/
 - package.json
 - Cargo.toml
 - 现有测试和构建脚本
@@ -117,13 +117,15 @@
 参考目录：
 
 wasm-demo/
-├── src/ # 现有 Web 项目
-├── public/
-├── rust-core/ # 跨平台共享算法
-├── rust-engine/ # 赛车模拟引擎
-├── rust-wasm/ # Web WASM 适配层
-├── rust-android/ # Android Native 适配层
-├── android/ # Android 原生工程
+├── apps/web/ # Next.js 前端
+├── assets/ # Web 与 Android 共用的美术源文件
+├── crates/core/ # 跨平台共享算法
+├── crates/engine/ # 赛车模拟引擎
+├── crates/bindings-wasm/ # Web WASM 适配层
+├── crates/bindings-android/ # Android Native 适配层
+├── apps/android/ # Android 原生工程
+├── crates/server/ # 联机服务端
+├── Cargo.toml # Rust 工作区
 ├── scripts/ # 必要的构建脚本
 └── package.json
 
@@ -220,7 +222,7 @@ wasm-demo/
 
 要求：
 
-- 复用 rust-wasm/src/image_compress.rs 的核心算法
+- 复用 crates/core/src/image_compress.rs 的核心算法
 - 保留现有 Web 图片压缩接口及行为
 - 消除共享算法对 JsValue 的依赖
 - 使用 Android 系统图片选择器

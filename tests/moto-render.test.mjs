@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BufferAttribute, InstancedMesh, Color } from "three";
-import { uploadInstances, uploadSpan } from "../src/game/render/uploads.ts";
-import { RaceResolution } from "../src/game/render/resolution.ts";
+import { uploadInstances, uploadSpan } from "../apps/web/src/game/render/uploads.ts";
+import { RaceResolution } from "../apps/web/src/game/render/resolution.ts";
 
 test("skids upload exactly the occupied quads, including a ring wrap and reset", () => {
   let total = 0;

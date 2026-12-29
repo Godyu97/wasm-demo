@@ -10,7 +10,7 @@ import {
   readTrace,
   reference,
   medalIndex,
-} from "../src/game/progress.ts";
+} from "../apps/web/src/game/progress.ts";
 
 test("Cup progress survives reload and ties use the last round's actual order", () => {
   const rounds = [

@@ -489,7 +489,7 @@ Sent at up to `60 Hz` (or immediately on input edge change) during `countdown` (
 **Total: 18 bytes.**
 
 #### `Control` Bitmask (`heldMask` / `pressedMask`)
-Matches `rust-engine` & `src/game/simulation.ts`:
+Matches `rust-engine` & `apps/web/src/game/simulation.ts`:
 - `1 << 0` (`1`): `Left`
 - `1 << 1` (`2`): `Right`
 - `1 << 2` (`4`): `Gas`
@@ -675,7 +675,7 @@ const decodeSigned2 = (code: number) => (code === 1 ? 1 : code === 2 ? -1 : 0);
   1. If `TLS_DISABLED=1`: serves plain HTTP/WS (for automated CI / local unit tests).
   2. Otherwise uses `TLS_CERT_PATH` and `TLS_KEY_PATH` if both are set.
   3. Otherwise auto-detects `/home/lihongyu/certs/fedora/fedora.local.crt` and `/home/lihongyu/certs/fedora/fedora.local.key` if present.
-  4. Otherwise checks `rust-server/certs/fedora.local.crt` and `rust-server/certs/fedora.local.key` (generated via `scripts/gen-moto-tls.sh`).
+  4. Otherwise checks `crates/server/certs/fedora.local.crt` and `crates/server/certs/fedora.local.key` (generated via `scripts/gen-moto-tls.sh`).
 - **Trusting the Certificate on LAN Devices**:
   - Host Chrome already trusts `/home/lihongyu/certs/fedora/ca.crt`.
   - Other LAN devices (phones/tablets/laptops): install the CA cert (`ca.crt`) as a trusted root, OR visit `https://fedora.local:3457/health` once in the browser and accept the certificate prompt before opening `/moto`.

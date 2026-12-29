@@ -4,11 +4,11 @@ set -euo pipefail
 # Generates a SAN TLS certificate for MotoRush multiplayer server (https://fedora.local:3457).
 # Usage:
 #   ./scripts/gen-moto-tls.sh [out_dir]
-# Defaults to: rust-server/certs
+# Defaults to: crates/server/certs
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-OUT_DIR="${1:-$REPO_ROOT/rust-server/certs}"
+OUT_DIR="${1:-$REPO_ROOT/crates/server/certs}"
 HOST_FQDN="${MOTO_TLS_HOST:-fedora.local}"
 HOST_SHORT="${HOST_FQDN%%.*}"
 

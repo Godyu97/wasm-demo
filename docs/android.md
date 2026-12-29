@@ -1,6 +1,6 @@
 # Rust Arcade · Android 原生实验合集
 
-在 Android Studio 打开 `android/` 目录，选择 `app` 运行。应用标识为 `dev.wasmdemo.lab`，最低 Android 8.0（API 26），支持 arm64-v8a 手机和 x86_64 模拟器。设备端无需 Node.js、WebView、后端或网络权限。
+在 Android Studio 打开 `apps/android/` 目录，选择 `app` 运行。应用标识为 `dev.wasmdemo.lab`，最低 Android 8.0（API 26），支持 arm64-v8a 手机和 x86_64 模拟器。原生构建无需 Node.js。媒体处理和单机实验可离线使用，联机赛车连接 `crates/server/` 提供的 WebSocket 服务。
 
 | 入口 | 当前可用操作 | 边界 |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ rustup target add aarch64-linux-android x86_64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked
 adb devices -l
 
-cd android
+cd apps/android
 ./gradlew assembleDebug
 ./gradlew testDebugUnitTest lintDebug
 ./gradlew connectedDebugAndroidTest
@@ -42,43 +42,47 @@ adb shell am start -n dev.wasmdemo.lab/.MainActivity
 | 命令 | 用途 |
 | --- | --- |
 | `pnpm build:android:rust` | 生成 Debug Rust 库和 Kotlin 绑定 |
-| `pnpm build:android`、`pnpm dev:android` | 构建 Debug，或在单设备环境安装并启动 |
+| `pnpm sync:assets`、`pnpm sync:assets:check` | 同步或校验 Web 和 Android 的插图与赛车纹理 |
+| `pnpm android:debug`（兼容 `pnpm build:android`）、`pnpm dev:android` | 构建 Debug，或在单设备环境安装并启动 |
 | `pnpm test:android`、`pnpm test:android:device` | Kotlin 单测与 lint，连接设备的仪器测试 |
-| `pnpm test:rust` | 共享核心、Android 适配层和赛车引擎的 Rust 单测 |
+| `pnpm test:rust` | 运行整个 Cargo 工作区的单元测试和集成测试 |
 | `pnpm build:lab && pnpm test:lab` | 重建实验室模块，验证图像、物理、战斗绑定与浏览器视频逻辑 |
 | `pnpm build:wasm && pnpm test:wasm && pnpm test:engine` | 重建赛车模块，验证内存布局、回放和模拟 |
 | `pnpm lint && pnpm build`、`pnpm dev` | Web 静态检查、生产构建和开发服务 |
 
 ## 仓库审计与依赖
 
+赛车纹理源文件位于 `assets/moto/`。Gradle 的 `syncMotoTextures` 在构建前把 WebP 复制到 `apps/android/app/src/main/assets/`，保留原有文件名。修改 `assets/svg/art_*.svg` 后执行 `pnpm sync:assets`，将 `apps/android/app/src/main/res/drawable/` 中更新的 VectorDrawable XML 一起提交。
+
 ```mermaid
 flowchart LR
   subgraph Web
-    Lab["/lab · /arena"] --> Load["src/lib/wasm.ts"] --> Wasm["rust-wasm / wasm-bindgen"]
-    Moto["/moto"] --> Sim["src/game/simulation.ts"] --> Engine["rust-engine"]
+    Lab["/lab · /arena"] --> Load["apps/web/src/lib/wasm.ts"] --> Wasm["crates/bindings-wasm · wasm-bindgen"]
+    Moto["/moto"] --> Sim["apps/web/src/game/simulation.ts"] --> Engine["crates/engine · rust-engine"]
   end
-  Wasm --> Core["rust-core / lab-core"]
+  Wasm --> Core["crates/core · lab-core"]
   subgraph Android
     UI["Compose / Navigation"] --> Model["MediaModel"] --> Video["Media3 / MediaCodec"]
     UI --> GL["GLSurfaceView / OpenGL ES"]
-    GL --> FFI["rust-android / UniFFI"]
+    GL --> FFI["crates/bindings-android · UniFFI"]
     Model --> FFI
   end
+  Server["crates/server · WebSocket"] --> Engine
   FFI --> Core
   FFI --> Engine
   Core --> Image["image"]
   Core --> Rapier["rapier3d"]
 ```
 
-保留各 crate 独立的 Cargo.toml、锁文件和发布 profile。根 Cargo Workspace 会让两个 wasm-pack 工程共用根 profile，增加独立构建和体积调优的迁移成本。当前通过 path 依赖复用源代码，升级共享依赖时同步检查锁文件和跨平台样本。普通 Web 构建不需要 Android SDK。实验室 WASM 使用 z 优化与 LTO，赛车保持 opt-level 3，Android Release 使用 thin LTO。未来 iOS 可从相同纯 Rust 接口生成 Swift 绑定，另行处理文件授权和渲染。
+五个 crate 共享根目录的 `Cargo.toml`、`Cargo.lock` 和 `target/`。Gradle 在 `crates/bindings-android/` 运行 cargo-ndk，按变体选择 `android-debug`（优化级别 2）或 `android-release`（thin LTO）。两个 wasm-pack 脚本分别使用 `wasm-engine`（优化级别 3）和 `wasm-lab`（优化级别 z），均启用 LTO。Web 构建无需 Android SDK。未来 iOS 可从相同纯 Rust 接口生成 Swift 绑定，另行处理文件授权和渲染。
 
 | 现有实现 | 复用方式 | 平台替换与风险 |
 | --- | --- | --- |
-| `rust-wasm/src/image_compress.rs` | 算法与测试移到 `rust-core/src/image_compress.rs`，保留格式探测、Triangle 缩放、质量钳制、JPEG 编码 | Web 将 ImageError 映射为 JsValue，Android 映射为 LabException。大图受解码和缩放临时内存影响 |
-| `rust-wasm/src/physics.rs`、`arena.rs` | 共享 PhysicsWorld 与 Arena，Web 通过薄包装保留同名构造和方法 | Rapier 仅用于物理实验。Arena 自有敌群分区与碰撞规则，原生还读取周围障碍轮廓 |
-| `rust-engine/src/` | 直接链接 rlib，保留物理、AI、赛道、战斗、道具、挑战与固定步长 | wasm-bindgen 仅 wasm32 生效，原生从安全切片取样。Web 的裸指针、WebAssembly.Memory 与 Float32Array 留在 Web |
-| `src/app/lab/`、`src/lib/` | 复用压缩契约与样本 | 浏览器 File、Blob、WebCodecs、Worker、MediaRecorder 分别由系统选择器、私有缓存、Media3 和协程替代 |
-| `src/app/arena/`、`src/app/moto/`、`src/game/` | 共享数据布局与操作语义 | Android 通过 OpenGL ES 和 Compose 实现场景、输入、音频、存档和 HUD，摩托竞速复用 `public/moto/` 的 WebP 纹理 |
+| `crates/bindings-wasm/src/image_compress.rs` | 算法与测试移到 `crates/core/src/image_compress.rs`，保留格式探测、Triangle 缩放、质量钳制、JPEG 编码 | Web 将 ImageError 映射为 JsValue，Android 映射为 LabException。大图受解码和缩放临时内存影响 |
+| `crates/bindings-wasm/src/physics.rs`、`arena.rs` | 共享 PhysicsWorld 与 Arena，Web 通过薄包装保留同名构造和方法 | Rapier 仅用于物理实验。Arena 自有敌群分区与碰撞规则，原生还读取周围障碍轮廓 |
+| `crates/engine/src/` | 直接链接 rlib，保留物理、AI、赛道、战斗、道具、挑战与固定步长 | wasm-bindgen 仅 wasm32 生效，原生从安全切片取样。Web 的裸指针、WebAssembly.Memory 与 Float32Array 留在 Web |
+| `apps/web/src/app/lab/`、`apps/web/src/lib/` | 复用压缩契约与样本 | 浏览器 File、Blob、WebCodecs、Worker、MediaRecorder 分别由系统选择器、私有缓存、Media3 和协程替代 |
+| `apps/web/src/app/arena/`、`apps/web/src/app/moto/`、`apps/web/src/game/` | 共享数据布局与操作语义 | Android 通过 OpenGL ES 和 Compose 实现场景、输入、音频、存档和 HUD，摩托竞速复用 `assets/moto/` 的 WebP 纹理 |
 
 ## 数据流与生命周期
 
@@ -97,10 +101,10 @@ sequenceDiagram
   U->>S: CreateDocument 或带临时读授权的 FileProvider URI
 ```
 
-- 使用[系统照片选择器](https://developer.android.com/training/data-storage/shared/photo-picker)，没有相册全读、外部存储写入或网络权限。输入按 64 KiB 分块复制。缩略图长边最多约 768 像素。编码前估算内存余量，Rust 再检查像素数。外部 URI 不作为文件系统路径。文件保存在缓存，仅 exports 子目录可分享。取消或失败清理未完成输出，退出移除当前输入，下次处理清理超过一天的缓存。系统仍可能回收缓存，重要结果应主动保存。
+- 使用[系统照片选择器](https://developer.android.com/training/data-storage/shared/photo-picker)，无需相册全读或外部存储写入权限。输入按 64 KiB 分块复制。缩略图长边最多约 768 像素。编码前估算内存余量，Rust 再检查像素数。外部 URI 不作为文件系统路径。文件保存在缓存，仅 exports 子目录可分享。取消或失败清理未完成输出，退出移除当前输入，下次处理清理超过一天的缓存。系统仍可能回收缓存，重要结果应主动保存。
 - `compress_image(&[u8], u8, u32) -> Result<Vec<u8>, ImageError>` 是共享契约。最大宽度 0 保持原尺寸。Android 通过私有文件路径传递大文件，避免 JNA 重复制整图。预期错误返回 Result，UniFFI 将意外 unwind 转成异常。系统杀进程或原生分配失败不能靠异常捕获完全恢复。
 - 视频使用 [Media3 Transformer](https://developer.android.com/media/media3/transformer/getting-started) 的异步导出和进度查询，系统 FrameworkMuxer 写 MP4。自动码率取源总体码率约 60%，保留音频时再扣除 64 kbps，目标限制在 96 至 3000 kbps，可手动调整。文件可能变大，界面按实际字节显示。导出在实验页存活期间运行，退出取消任务。
-- Gradle 的 `buildRustDebug/Release` 调 cargo-ndk，`generateDebug/ReleaseBindings` 从相应 arm64 库生成两种 ABI 共用的 Kotlin 代码。源码和产物均由构建任务跟踪，产物位于 `android/app/build/generated/`。JNA 按 ABI 加载 librust_android.so。宿主机绑定工具通过 cli feature 编译。
+- Gradle 的 `buildRustDebug/Release` 调 cargo-ndk，`generateDebug/ReleaseBindings` 从相应 arm64 库生成两种 ABI 共用的 Kotlin 代码。源码和产物均由构建任务跟踪，产物位于 `apps/android/app/build/generated/`。JNA 按 ABI 加载 librust_android.so。宿主机绑定工具通过 cli feature 编译。
 - 物理和竞技场由渲染器持有 Sandbox、Battle。摩托竞速由导航页面的 `RaceSession` 保留 `MotoRound` 和 Rust `Circuit`，同一时间只允许一个渲染线程推进比赛。重开、返回车库或离开该页面时关闭原生实例。渲染器只在有效的 EGL 上下文中创建、使用和释放 GL 资源，配置变更时先排队释放旧场景。
 - 每帧通过 UniFFI 返回小端 Float32 字节数组，Kotlin 复用解码数组。物理每体 7 项，战斗为 12 项头、每敌 4 项及障碍三元组，赛车为 8 项头、8 × 32 项车手状态、拾取物与油迹。赛道与门只在初始化时读取。赛车沿用 Rust 双缓冲，按渲染时间推进 120 Hz 固定步，插值位置，按键边沿独立锁存。暂停清空输入与帧计时基准，保留比赛时间。
 
@@ -117,8 +121,8 @@ sequenceDiagram
 | 阶段与 change | 前置、范围与新增依赖 | 验证命令与独立验收 | 风险和回退 | 估算 |
 | --- | --- | --- | --- | --- |
 | 0 环境审计 | 检查 AGENTS、package.json、Rust 清单、路由、SDK、ABI | `adb devices -l`、`rustup target list --installed`，确认两个目标 | 无设备时先运行宿主机测试 | 0.5 天 |
-| 1 extract-shared-rust-core | 0，抽离 rust-core，调整 rust-wasm、rust-engine，保留 image 和 Rapier | `pnpm test:rust` 和两个 WASM 构建及测试，原入口与布局不变 | 对比锁文件和样本，异常时恢复原适配层 | 1–2 天 |
-| 2 init-android-native-app | 0，android/app，Compose、Material 3、Navigation、Lifecycle | `./gradlew assembleDebug`，首页可打开与返回 | 固定 Wrapper 与 SDK 组合 | 1 天 |
+| 1 extract-shared-rust-core | 0，抽离 lab-core，调整 rust-wasm、rust-engine，保留 image 和 Rapier | `pnpm test:rust` 和两个 WASM 构建及测试，原入口与布局不变 | 对比锁文件和样本，异常时恢复原适配层 | 1–2 天 |
+| 2 init-android-native-app | 0，apps/android/app，Compose、Material 3、Navigation、Lifecycle | `./gradlew assembleDebug`，首页可打开与返回 | 固定 Wrapper 与 SDK 组合 | 1 天 |
 | 3 integrate-rust-android | 1、2，rust-android、Gradle、NDK、UniFFI、JNA | `pnpm build:android:rust`，两种 ABI 可加载调用 | 校验动态库、生成器与绑定版本，按变体重建 | 1–2 天 |
 | 4 add-android-image-compressor | 3，MediaModel、MediaScreen、FileProvider，系统文件契约 | `pnpm test:android:device`，三种输入字节一致，错误可恢复，能保存与分享 | 采样、限流、拒绝内存不足输入 | 2–3 天 |
 | 5 add-android-experiment-home | 2，MainActivity、Art、偏好设置 | `pnpm dev:android`，浅深色切换、返回、旋转、宽屏分栏 | 小屏滚动，隐藏未完成入口 | 1 天 |
