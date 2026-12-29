@@ -1,12 +1,24 @@
 import { useEffect, useRef } from "react";
-import { Flag, CornerUpRight, Timer, Zap, HeartPulse, Flame, RotateCw } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Flag,
+  CornerUpRight,
+  Timer,
+  Wifi,
+  WifiOff,
+  Zap,
+  HeartPulse,
+  Flame,
+  RotateCw,
+} from "lucide-react";
 import {
   Field as F,
   HEADER,
   STRIDE,
   RIDERS,
   Signal,
-  Simulation,
+  type RaceView,
   names,
   colors,
   weapons,
@@ -123,7 +135,7 @@ function Dial() {
   );
 }
 
-export function Course({ sim, preview }: { sim: Simulation; preview?: boolean }) {
+export function Course({ sim, preview }: { sim: RaceView; preview?: boolean }) {
   const { road } = sim;
   let path = "";
   for (let i = 0; i < road.count; i += 5) {
@@ -169,18 +181,17 @@ export function Course({ sim, preview }: { sim: Simulation; preview?: boolean })
         ))}
         <circle data-id="ghost" r="32" fill="#49ffff" stroke="#0d0c19" strokeWidth="8" opacity="0" />
         {!sim.solo &&
-          names
-            .slice(1)
-            .map((name, i) => (
-              <circle
-                key={name}
-                data-id={"r" + i}
-                r="17"
-                fill="#ff003c"
-                stroke="#0d0c19"
-                strokeWidth="6"
-              />
-            ))}
+          Array.from({ length: RIDERS }, (_, i) => (
+            <circle
+              key={i}
+              data-id={"r" + i}
+              r="17"
+              fill={sim.isOnline ? sim.slotPaint[i] : "#ff003c"}
+              stroke="#0d0c19"
+              strokeWidth="6"
+              opacity={i === sim.viewSlot || !sim.activeSlots[i] ? "0" : "1"}
+            />
+          ))}
         <path
           data-id="player"
           d="M0 -60 43 39 0 23 -43 39Z"
@@ -216,7 +227,8 @@ export function Instruments({
     });
     const sim = session.sim,
       t = session.label.bind(session);
-    let lastLap = sim.now[HEADER + F.Lap],
+    const initBase = HEADER + sim.viewSlot * STRIDE;
+    let lastLap = sim.now[initBase + F.Lap],
       lastPos = sim.now[1],
       until = 0,
       priority = 0;
@@ -232,7 +244,8 @@ export function Instruments({
       tagY = new Float32Array(RIDERS);
     let tagSize = 0;
     const measure = () => {
-      if (elements.tag1) tagSize = parseFloat(getComputedStyle(elements.tag1).fontSize);
+      const sample = elements.tag0 ?? elements.tag1;
+      if (sample) tagSize = parseFloat(getComputedStyle(sample).fontSize);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -243,7 +256,10 @@ export function Instruments({
     function update(camera: Camera) {
       const s = sim.now,
         road = sim.road;
-      const v = sim.value(F.Speed),
+      const view = sim.viewSlot;
+      const viewBase = HEADER + view * STRIDE;
+      const isSelf = view === sim.localSlot;
+      const v = sim.value(F.Speed, view),
         { gear, rpm } = drivetrain(v);
       const time = s[0];
       const left = Math.ceil(session.countdown);
@@ -268,24 +284,26 @@ export function Instruments({
                 )
               : t("Tap " + nitro + " on 1 for a boost", "倒数到 1 时按 " + nitro + " 弹射起步"),
       );
-      updateText(elements.pos, String(s[1]));
+      const curPos = sim.isOnline ? sim.rankOf(view) : s[1];
+      updateText(elements.pos, String(curPos));
+      if (elements.posTotal) updateText(elements.posTotal, "/ " + sim.activeCount);
       updateText(elements.gates, sim.score + " / " + sim.gates.length * s[3]);
-      fill(elements.progress, (100 * (s[HEADER + F.Distance] % road.length)) / road.length);
-      updateText(elements.lap, String(s[HEADER + F.Lap]));
+      fill(elements.progress, (100 * (s[viewBase + F.Distance] % road.length)) / road.length);
+      updateText(elements.lap, String(s[viewBase + F.Lap]));
       updateText(elements.timer, raceTime(time));
       updateText(elements.speed, Math.round(v * 3.6).toString());
       updateText(elements.gear, gear.toString());
       elements.rev.setAttribute("stroke-dasharray", ticks[Math.floor(rpm * 50)]);
       elements.needle.setAttribute("transform", "rotate(" + (244 * rpm - 122) + " 125 124)");
-      const hp = s[HEADER + F.Health];
+      const hp = s[viewBase + F.Health];
       fill(elements.health, hp);
-      fill(elements.stamina, s[HEADER + F.Stamina]);
-      fill(elements.nitro, s[HEADER + F.Nitro]);
-      elements.hurt.style.opacity = String(Math.max(0, 35 - hp) * 0.012);
-      const weapon = s[HEADER + F.Weapon],
-        item = s[HEADER + F.Item];
+      fill(elements.stamina, s[viewBase + F.Stamina]);
+      fill(elements.nitro, s[viewBase + F.Nitro]);
+      elements.hurt.style.opacity = String(isSelf ? Math.max(0, 35 - hp) * 0.012 : 0);
+      const weapon = s[viewBase + F.Weapon],
+        item = s[viewBase + F.Item];
       if (weapon !== lastWeapon || item !== lastItem || pad !== lastPad) {
-        if (lastWeapon !== -1 && weapon !== lastWeapon) {
+        if (lastWeapon !== -1 && weapon !== lastWeapon && isSelf && sim.combatEnabled) {
           elements.swap.textContent = (session.profile.zh ? weaponNames : weapons)[weapon];
           elements.swap.animate(
             [
@@ -301,15 +319,15 @@ export function Instruments({
         onGear(weapon, item, pad);
       }
       elements.speed.closest(".dash")!.classList.toggle("over", v * 3.6 > 200);
-      const distance = s[HEADER + F.Distance];
+      const distance = s[viewBase + F.Distance];
       const px = road.sample(distance, 0),
         pz = road.sample(distance, 2);
       elements.player.setAttribute(
         "transform",
         "translate(" + px + " " + pz + ") rotate(" + (-road.yaw(distance) * 180) / Math.PI + ")",
       );
-      const flags = s[HEADER + F.Events];
-      const lap = s[HEADER + F.Lap];
+      const flags = isSelf ? s[viewBase + F.Events] : 0;
+      const lap = s[viewBase + F.Lap];
       if (flags & Signal.Launch) reward(t("Perfect launch", "完美起步"), 5, 1.8);
       if (flags & Signal.Draft) reward(t("Draft boost", "尾流加速"), 2);
       if (flags & Signal.Pass) reward(t("Slingshot  +20 N₂O", "尾流超车  +20 N₂O"), 4);
@@ -323,10 +341,11 @@ export function Instruments({
       const turn = sim.turnSpeed,
         gapToTurn = sim.turnDistance;
       elements.turn.hidden =
+        !isSelf ||
         !session.profile.guide ||
         time < 0.8 ||
         !turn ||
-        !!s[HEADER + F.Crash] ||
+        !!s[viewBase + F.Crash] ||
         gapToTurn > Math.max(75, v * 2.15);
       if (!elements.turn.hidden) {
         const brake = sim.brakeNow;
@@ -336,31 +355,33 @@ export function Instruments({
         updateText(elements.target, String(Math.round(Math.abs(turn) / 5) * 5));
       }
       if (flags & Signal.Strike) reward(t("Strike", "击中对手"), 3);
-      if (s[1] < lastPos && !sim.solo)
-        reward(s[1] === 1 ? t("Race leader", "领跑") : t("Overtake", "超车"), 1, 0.75);
-      if (lap > lastLap)
+      if (isSelf && curPos < lastPos && !sim.solo)
+        reward(curPos === 1 ? t("Race leader", "领跑") : t("Overtake", "超车"), 1, 0.75);
+      if (isSelf && lap > lastLap) {
+        const lapList = sim.stats().laps;
+        const prevLapTime = lapList[lap - 2] ?? 0;
         reward(
           (lap === s[3] ? t("Final lap", "最后一圈") : t("Lap ", "第 ") + lap) +
-            "　" +
-            raceTime(sim.stats().laps[lap - 2]),
+            (prevLapTime > 0 ? "　" + raceTime(prevLapTime) : ""),
           6,
           2.2,
         );
+      }
       lastLap = lap;
-      lastPos = s[1];
+      lastPos = curPos;
       elements.reward.hidden = time < 0.72 || time > until;
-      const draft = sim.draft;
+      const draft = isSelf ? sim.draft : 0;
       elements.draft.hidden = draft <= 0 || sim.solo;
       fill(elements.charge, draft * 100);
-      const driftCharge = Math.max(0, Math.min(1, sim.driftCharge));
-      elements.drift.hidden = grid || !!s[HEADER + F.Crash] || driftCharge <= 0.02;
+      const driftCharge = isSelf ? Math.max(0, Math.min(1, sim.driftCharge)) : 0;
+      elements.drift.hidden = grid || !!s[viewBase + F.Crash] || driftCharge <= 0.02;
       if (!elements.drift.hidden) {
         const tier = driftCharge >= 0.92 ? 3 : driftCharge >= 0.65 ? 2 : driftCharge >= 0.35 ? 1 : 0;
         elements.drift.dataset.tier = String(tier);
         fill(elements.driftFill, driftCharge * 100);
       }
-      const flow = Math.max(0, Math.min(1, sim.flow));
-      elements.flow.hidden = grid || !!s[HEADER + F.Crash] || flow <= 0.02;
+      const flow = isSelf ? Math.max(0, Math.min(1, sim.flow)) : 0;
+      elements.flow.hidden = grid || !!s[viewBase + F.Crash] || flow <= 0.02;
       if (!elements.flow.hidden) {
         const flowTier = sim.flowTier;
         elements.flow.dataset.tier = String(flowTier);
@@ -376,6 +397,45 @@ export function Instruments({
                 : t("FLOW", "心流"),
         );
       }
+      // Online network ping & finish grace banner updates
+      if (sim.isOnline && elements.netPing) {
+        const ms = session.onlinePingMs;
+        updateText(elements.netPing, ms > 0 ? `${ms} ms` : "…");
+        const tier =
+          session.onlineConnState === "reconnecting"
+            ? "bad"
+            : ms <= 0 || ms < 85
+              ? "good"
+              : ms <= 180
+                ? "warn"
+                : "bad";
+        elements.netBadge.dataset.tier = tier;
+        elements.netBadge.dataset.weak = String(
+          session.onlineWeakNet || session.onlineConnState === "reconnecting",
+        );
+        if (elements.netWeak) {
+          elements.netWeak.hidden =
+            !session.onlineWeakNet && session.onlineConnState !== "reconnecting";
+          updateText(
+            elements.netWeak,
+            session.onlineConnState === "reconnecting"
+              ? t("RECONNECTING…", "断线重连中…")
+              : t("WEAK NET", "弱网"),
+          );
+        }
+      }
+      if (sim.isOnline && elements.graceBanner) {
+        const graceSec =
+          sim.graceLeft > 0
+            ? sim.graceLeft
+            : session.onlineGraceEndsAtMs > 0
+              ? Math.max(0, (session.onlineGraceEndsAtMs - session.net.estimatedServerTimeMs()) / 1000)
+              : 0;
+        elements.graceBanner.hidden = graceSec <= 0;
+        if (graceSec > 0) {
+          updateText(elements.graceTime, graceSec.toFixed(1) + " s");
+        }
+      }
       if (sim.solo && session.ghost.length) {
         const trace = session.ghost;
         const delta = time - reference(trace, 1, distance * 100)(0) / 1000;
@@ -387,25 +447,34 @@ export function Instruments({
         elements.ghost.setAttribute("cy", String(road.sample(ghostS, 2)));
       }
       let gap = Infinity,
-        rival = 0,
+        rival = -1,
         placed = 0;
       const width = window.innerWidth,
         height = window.innerHeight;
-      for (let i = 1; !sim.solo && i < RIDERS; i++) {
+      for (let i = 0; !sim.solo && i < RIDERS; i++) {
+        const dot = elements["r" + i];
+        const tag = elements["tag" + i];
+        if (i === view || !sim.activeSlots[i]) {
+          if (dot) dot.setAttribute("opacity", "0");
+          if (tag) tag.hidden = true;
+          continue;
+        }
         const n = HEADER + i * STRIDE;
         const d = s[n + F.Distance],
           ahead = road.delta(distance, d);
-        const behind = s[1] === 1;
+        const behind = curPos === 1;
         const diff = (d - distance) * (behind ? -1 : 1);
         if (diff >= 0 && diff < gap) {
           gap = diff;
           rival = i;
         }
-        const dot = elements["r" + (i - 1)];
-        dot.setAttribute("cx", String(s[n + F.X]));
-        dot.setAttribute("cy", String(s[n + F.Z]));
-        const tag = elements["tag" + i];
-        if (grid || ahead < -0.3 || ahead > 13 || s[n + F.Crash] > 0 || s[n + F.Finish]) {
+        if (dot) {
+          dot.setAttribute("opacity", "1");
+          dot.setAttribute("cx", String(s[n + F.X]));
+          dot.setAttribute("cy", String(s[n + F.Z]));
+        }
+        if (!tag) continue;
+        if (grid || ahead < -0.3 || ahead > 15 || s[n + F.Crash] > 0 || (!sim.isOnline && s[n + F.Finish])) {
           tag.hidden = true;
           continue;
         }
@@ -426,20 +495,24 @@ export function Instruments({
         tagX[placed] = x;
         tagY[placed++] = y;
         tag.style.transform = `translate3d(${x}px,${y}px,0)`;
-        tag.style.opacity = String(Math.min(1, (13 - ahead) * 0.75));
-        const winding = s[n + F.Side] !== 0 && s[n + F.Phase] < 0;
-        const isNemesis = i === sim.nemesis;
+        tag.style.opacity = String(Math.min(1, (15 - ahead) * 0.75));
+        const winding = sim.combatEnabled && s[n + F.Side] !== 0 && s[n + F.Phase] < 0;
+        const isNemesis = isSelf && i === sim.nemesis;
         tag.classList.toggle("winding", winding);
         tag.classList.toggle("nemesis", isNemesis);
         elements["nem" + i].hidden = !isNemesis;
+        if (elements["name" + i]) updateText(elements["name" + i], sim.slotNames[i] || names[i]);
+        if (elements["bot" + i]) elements["bot" + i].hidden = !(sim.isOnline && sim.slotIsBot[i]);
         fill(elements["hp" + i], s[n + F.Health]);
-        const dx = s[n + F.Offset] - s[HEADER + F.Offset];
+        const dx = s[n + F.Offset] - s[viewBase + F.Offset];
         const canHit =
+          isSelf &&
+          sim.combatEnabled &&
           (dx / [2.1, 2.65, 3.75, 3.05][weapon]) ** 2 +
             ((ahead + (s[n + F.Speed] - v) * [0.08, 0.15, 0.24, 0.19][weapon]) / 2.65) ** 2 <
-          1;
+            1;
         const key = elements["strike" + i];
-        key.hidden = !canHit || !!s[n + F.Shield] || s[HEADER + F.Stamina] < [12, 19, 32, 28][weapon];
+        key.hidden = !canHit || !!s[n + F.Shield] || s[viewBase + F.Stamina] < [12, 19, 32, 28][weapon];
         if (!key.hidden)
           updateText(
             key,
@@ -453,38 +526,46 @@ export function Instruments({
                   : "L"
                 : keyName(session.config.bindings[dx > 0 ? 6 : 5]),
           );
-        let rank = 1;
-        for (let j = 0; j < RIDERS; j++) if (s[HEADER + j * STRIDE + F.Distance] > d) rank++;
-        updateText(elements["rank" + i], String(rank));
+        updateText(elements["rank" + i], String(sim.rankOf(i)));
       }
-      if (!sim.solo && rival)
+      if (!sim.solo && rival >= 0)
         updateText(
           elements.split,
-          names[rival] + "  " + (s[1] === 1 ? "−" : "+") + Math.round(gap) + " m",
+          (sim.slotNames[rival] || names[rival]) +
+            "  " +
+            (curPos === 1 ? "−" : "+") +
+            Math.round(gap) +
+            " m",
         );
-      const countdown = s[HEADER + F.Crash];
+      const countdown = s[viewBase + F.Crash];
       const alert = grid
         ? ""
-        : countdown
-          ? t("Remounting ", "重新上车 ") + Math.ceil(countdown)
-          : s[HEADER + F.Slide]
-            ? t("Oil slick", "打滑")
-            : s[HEADER + F.Stun] > 0.26
-              ? t("EMP hit", "电磁干扰")
-              : s[HEADER + F.Shield] > 0
-                ? t("Shielded", "护盾")
-                : s[HEADER + F.Boost]
-                  ? t("Nitro", "氮气加速")
-                  : v < 4 && !session.profile.auto
-                    ? touch
-                      ? t("Hold gas", "按住油门")
-                      : t("Hold " + throttle + " to accelerate", "按住 " + throttle + " 加速")
-                    : "";
+        : sim.isOnline && !isSelf
+          ? ""
+          : sim.isOnline && s[viewBase + F.Finish] > 0
+            ? t("Finished · Auto-cruise", "已冲线 · 自动巡航")
+            : countdown
+              ? t("Remounting ", "重新上车 ") + Math.ceil(countdown)
+              : s[viewBase + F.Slide]
+                ? t("Oil slick", "打滑")
+                : s[viewBase + F.Stun] > 0.26
+                  ? t("EMP hit", "电磁干扰")
+                  : s[viewBase + F.Shield] > 0
+                    ? t("Shielded", "护盾")
+                    : s[viewBase + F.Boost]
+                      ? t("Nitro", "氮气加速")
+                      : v < 4 && !session.profile.auto
+                        ? touch
+                          ? t("Hold gas", "按住油门")
+                          : t("Hold " + throttle + " to accelerate", "按住 " + throttle + " 加速")
+                        : "";
       updateText(elements.alert, alert);
-      elements.alert.classList.toggle("burning", !!s[HEADER + F.Boost]);
+      elements.alert.classList.toggle("burning", !!s[viewBase + F.Boost]);
       updateText(
         elements.cooldown,
-        s[HEADER + F.Cooldown] && item ? s[HEADER + F.Cooldown].toFixed(1) : "",
+        isSelf && sim.combatEnabled && s[viewBase + F.Cooldown] && item
+          ? s[viewBase + F.Cooldown].toFixed(1)
+          : "",
       );
     }
     const unsubscribe = session.subscribe(update);
@@ -494,16 +575,20 @@ export function Instruments({
     };
   }, [session, onGear]);
   const t = session.label.bind(session),
-    solo = session.sim.solo;
+    sim = session.sim,
+    solo = sim.solo;
+  const spec = session.spectateInfo();
   return (
     <div ref={root} className="absolute inset-0 pointer-events-none">
       <div className="hurt absolute inset-0" data-id="hurt" />
       <div className="swap" data-id="swap" />
       <div className="startLights" data-id="startLights" data-phase="3">
         <span>
-          {session.event === "cup"
-            ? session.cupSpec.en.toUpperCase() + "　/　0" + (session.round + 1)
-            : t(routes[session.track].en, routes[session.track].zh)}
+          {sim.isOnline
+            ? t("ONLINE RACE", "在线对战") + "　/　" + t(routes[session.track].en, routes[session.track].zh)
+            : session.event === "cup"
+              ? session.cupSpec.en.toUpperCase() + "　/　0" + (session.round + 1)
+              : t(routes[session.track].en, routes[session.track].zh)}
         </span>
         <strong data-id="count">3</strong>
         <div className="lightRail">
@@ -513,6 +598,62 @@ export function Instruments({
         </div>
       </div>
       <b className="startTip" data-id="startTip" />
+      {sim.isOnline && (
+        <div className="onlineHudMeta">
+          <div className="onlineNetBadge" data-id="netBadge" data-tier="good" data-weak="false">
+            {session.onlineWeakNet || session.onlineConnState === "reconnecting" ? (
+              <WifiOff size={14} />
+            ) : (
+              <Wifi size={14} />
+            )}
+            <span data-id="netPing">{session.onlinePingMs > 0 ? `${session.onlinePingMs} ms` : "…"}</span>
+            <b hidden className="weakTag" data-id="netWeak" />
+          </div>
+        </div>
+      )}
+      {sim.isOnline && (
+        <div hidden className="graceBanner" data-id="graceBanner">
+          <span>
+            {session.onlineGraceLeader
+              ? t(
+                  `${session.onlineGraceLeader} finished · DNF in`,
+                  `${session.onlineGraceLeader} 已冲线 · 完赛倒计时`,
+                )
+              : t("FINISH GRACE", "完赛倒计时")}
+          </span>
+          <strong data-id="graceTime">15.0 s</strong>
+        </div>
+      )}
+      {sim.isOnline && session.isLocalFinishedOnline && (
+        <div className="spectateBar pointer-events-auto">
+          {spec.canSpectate && (
+            <button
+              type="button"
+              aria-label={t("Previous rider", "上一位车手")}
+              onClick={() => session.cycleOnlineSpectate(-1)}
+            >
+              <ChevronLeft size={16} />
+            </button>
+          )}
+          <span>
+            {spec.isSelf
+              ? t("FINISHED · YOUR BIKE", "已完赛 · 本人视角")
+              : t("SPECTATING", "观战中") +
+                ": " +
+                spec.targetName +
+                (spec.isBot ? " [BOT]" : "")}
+          </span>
+          {spec.canSpectate && (
+            <button
+              type="button"
+              aria-label={t("Next rider", "下一位车手")}
+              onClick={() => session.cycleOnlineSpectate(1)}
+            >
+              <ChevronRight size={16} />
+            </button>
+          )}
+        </div>
+      )}
       <div className="paceNote" data-id="turn" hidden>
         <CornerUpRight />
         <strong data-id="target" />
@@ -545,8 +686,8 @@ export function Instruments({
               <Flag size={15} fill="currentColor" />
               {t("Position", "排名")}
             </small>
-            <strong data-id="pos">8</strong>
-            <i>/ 8</i>
+            <strong data-id="pos">{sim.activeCount}</strong>
+            <i data-id="posTotal">/ {sim.activeCount}</i>
           </div>
           <div className="split" hidden={solo} />
           <div>
@@ -555,7 +696,7 @@ export function Instruments({
               {solo ? t("Time trial", "计时挑战") : t("Lap", "圈数")}
             </small>
             <strong data-id="lap">1</strong>
-            <i>/ {session.sim.now[3]}</i>
+            <i>/ {sim.now[3]}</i>
           </div>
         </div>
         <div className="lapProgress">
@@ -572,20 +713,26 @@ export function Instruments({
       <div className="gateCount">
         <Zap /> <span data-id="gates" />
       </div>
-      <Course sim={session.sim} />
+      <Course sim={sim} />
       {!solo &&
-        names.slice(1).map((name, j) => (
-          <div hidden key={name} data-id={"tag" + (j + 1)} className="rival absolute">
+        Array.from({ length: RIDERS }, (_, i) => (
+          <div hidden key={i} data-id={"tag" + i} className="rival absolute">
             <div>
-              <b style={{ background: colors[j + 1] }} data-id={"rank" + (j + 1)}>
-                {7 - j}
+              <b
+                style={{ background: sim.isOnline ? sim.slotPaint[i] : colors[i] }}
+                data-id={"rank" + i}
+              >
+                {i + 1}
               </b>
-              <em>{name}</em>
-              <span hidden className="nemTag" data-id={"nem" + (j + 1)}>
+              <em data-id={"name" + i}>{sim.slotNames[i] || names[i]}</em>
+              <span hidden className="botChip" data-id={"bot" + i}>
+                BOT
+              </span>
+              <span hidden className="nemTag" data-id={"nem" + i}>
                 {t("RIVAL", "宿敌")}
               </span>
-              <kbd hidden data-id={"strike" + (j + 1)} />
-              <i data-id={"hp" + (j + 1)} />
+              <kbd hidden data-id={"strike" + i} />
+              <i data-id={"hp" + i} />
             </div>
           </div>
         ))}

@@ -29,6 +29,7 @@ export default function Game() {
           setSound(on);
         });
         const unbind = s.bind();
+        s.checkInitialOnlineFlow();
         release = () => {
           unbind();
           sim.dispose();
@@ -55,16 +56,24 @@ export default function Game() {
             className="absolute inset-0"
             onPointerMove={(e) => {
               if (
-                (session.mode === "ready" || session.mode === "garage") &&
+                (session.mode === "ready" ||
+                  session.mode === "garage" ||
+                  session.mode === "lobby" ||
+                  session.mode === "online_entry") &&
                 e.currentTarget.hasPointerCapture(e.pointerId)
               )
                 session.rotate(e.movementX);
             }}
             onPointerDown={(e) => {
-              if (session.mode === "ready" || session.mode === "garage")
+              if (
+                session.mode === "ready" ||
+                session.mode === "garage" ||
+                session.mode === "lobby" ||
+                session.mode === "online_entry"
+              )
                 e.currentTarget.setPointerCapture(e.pointerId);
               if (
-                session.mode === "racing" &&
+                (session.mode === "racing" || session.mode === "online_racing") &&
                 e.pointerType === "mouse" &&
                 (e.button === 0 || e.button === 2)
               )

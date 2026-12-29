@@ -22,11 +22,18 @@ export function buildScene(
 ) {
   const sim = session.sim,
     road = sim.road;
+  const hero = sim.localSlot;
   const sky = horizon(scene, gl, session.track, art),
     world = coast(road, session.track, art),
     mats = finishes(art);
+  const slotPaint = (i: number) =>
+    sim.isOnline ? sim.slotPaint[i] : i === 0 ? paint[session.config.body] : colors[i];
+  const slotNeon = (i: number) =>
+    sim.isOnline ? sim.slotNeon[i] : i === 0 ? neon[session.config.lights] : colors[i];
   const bikes = Array.from({ length: sim.solo ? 2 : RIDERS }, (_, i) =>
-    i ? racer(i, mats) : racer(i, mats, paint[session.config.body], neon[session.config.lights]),
+    i === hero
+      ? racer(i, mats, slotPaint(i), slotNeon(i), true)
+      : racer(i, mats, "#00aaff", "#00aaff", false, slotPaint(i)),
   );
   const nodes = bikes.map((b) => b.root);
   const trails = ribbons();
@@ -40,8 +47,19 @@ export function buildScene(
   scene.add(line.group);
   const ghost = sim.solo ? paceBike(session, bikes[1]) : null;
   if (ghost) scene.add(ghost.mesh);
-  items.root.visible = !sim.solo;
-  const sync = sim.solo ? null : fleet(scene, nodes.slice(1), colors);
+  items.root.visible = !sim.solo && sim.combatEnabled;
+  const nonHeroNodes: T.Group[] = [];
+  const nonHeroPaints: string[] = [];
+  const nonHeroNeons: string[] = [];
+  if (!sim.solo) {
+    for (let i = 0; i < bikes.length; i++) {
+      if (i === hero) continue;
+      nonHeroNodes.push(nodes[i]);
+      nonHeroPaints.push(slotPaint(i));
+      nonHeroNeons.push(slotNeon(i));
+    }
+  }
+  const sync = sim.solo ? null : fleet(scene, nonHeroNodes, nonHeroPaints, nonHeroNeons, mats.led);
   const proxy = new Parts()
     .box([0, 0.69, 0], [0.62, 0.65, 1.8], 0x343343)
     .oval([0, 1.14, 0], [0.33, 0.48, 0.5], 0x6b7285)
@@ -59,7 +77,7 @@ export function buildScene(
 
   function frame(camera: T.PerspectiveCamera, delta: number) {
     const dt = Math.min(delta, 0.25),
-      racing = session.mode === "racing";
+      racing = session.isWorldLive;
     session.tick(dt);
     // Use simulated time for the wheels, particles and camera. The presentation
     // also stops during a heavy hit, even on displays above 120 Hz.
@@ -76,22 +94,25 @@ export function buildScene(
     lastTime = elapsed;
     time += step;
     const state = sim.now;
-    const s = sim.value(F.Distance);
-    for (let i = 0; i < bikes.length; i++) hits[i] = racing ? contact(sim, i) : undefined;
+    const view = sim.viewSlot;
+    const s = sim.value(F.Distance, view);
+    for (let i = 0; i < bikes.length; i++)
+      hits[i] = racing && sim.activeSlots[i] ? contact(sim, i) : undefined;
     const touchdown = chase.update(
       camera,
       step,
       time,
-      hits[0],
-      racing ? state[HEADER + F.Events] : 0,
+      hits[view],
+      racing ? state[HEADER + view * STRIDE + F.Events] : 0,
       session.countdown,
     );
-    const podium = session.mode === "finished" && landscape.matches;
+    const podium =
+      (session.mode === "finished" || session.mode === "online_finished") && landscape.matches;
     if (podium) {
       podiumTime += dt;
       chase.podium(camera, podiumTime, !sim.solo);
     }
-    items.root.visible = !sim.solo && !podium;
+    items.root.visible = !sim.solo && sim.combatEnabled && !podium;
     line.group.visible = !podium;
     world.gantry.visible = !podium;
     wind.visible = lens.speed.value > 0.25 || lens.nitro.value > 0.01;
@@ -102,13 +123,19 @@ export function buildScene(
     const heroExhaustColor = flowExhaustColor(heroFlowTier);
     distant.count = 0;
     for (let i = 0; i < bikes.length; i++) {
-      if (i && (sim.solo || podium || state[HEADER + STRIDE * i + F.Finish])) {
+      const isView = i === view;
+      const isHero = i === hero;
+      const inactive = !sim.activeSlots[i];
+      if (
+        inactive ||
+        (!isView && (sim.solo || podium || (!sim.isOnline && state[HEADER + STRIDE * i + F.Finish])))
+      ) {
         nodes[i].visible = false;
         continue;
       }
       const d = road.delta(s, state[HEADER + STRIDE * i + F.Distance]);
       const cutoff = 42 + session.tier * 22;
-      if (i && d >= cutoff && d < 210) {
+      if (!isView && d >= cutoff && d < 210) {
         sim.pose(i, nodes[i].position, nodes[i].quaternion);
         const rDist = sim.value(F.Distance, i);
         const rOff = sim.value(F.Offset, i);
@@ -117,17 +144,19 @@ export function buildScene(
         nodes[i].updateMatrix();
         distant.setMatrixAt(distant.count++, nodes[i].matrix);
       }
-      nodes[i].visible = i === 0 || (d >= -3.65 && d < cutoff);
+      nodes[i].visible = isView || (d >= -3.65 && d < cutoff);
       if (nodes[i].visible)
-        bikes[i].update(sim, step, time, i ? 0 : lens.burst.value, i ? 0 : touchdown);
+        bikes[i].update(sim, step, time, isView ? lens.burst.value : 0, isView ? touchdown : 0);
+      if (isHero && podium && !isView) nodes[i].visible = true;
     }
     uploadInstances(distant);
     for (let i = 0; i < bikes.length; i++) {
+      const isView = i === view;
       const b = bikes[i],
         base = HEADER + i * STRIDE,
         w = state[base + F.Weapon],
         side = state[base + F.Side];
-      b.contact.visible = session.tier > 0 || !i;
+      b.contact.visible = session.tier > 0 || isView;
       for (let j = 0; j < 2; j++) {
         trails.feed(
           3 * i + j,
@@ -135,9 +164,9 @@ export function buildScene(
           0,
           0,
           0,
-          i ? 0.1 : 0.19,
-          i ? colors[i] : heroExhaustColor,
-          nodes[i].visible && b.exhaust.visible && (!i || session.tier > 0),
+          isView ? 0.19 : 0.1,
+          i === hero ? heroExhaustColor : slotPaint(i),
+          nodes[i].visible && b.exhaust.visible && (isView || session.tier > 0),
           step,
         );
       }

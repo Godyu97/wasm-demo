@@ -63,6 +63,20 @@ internal data class Hud(
     val history: FloatArray = floatArrayOf(),
     val deltaMs: Int? = null,
     val endedWon: Boolean = false,
+    // Online multiplayer fields
+    val online: Boolean = false,
+    val pingMs: Int = 0,
+    val graceLeft: Float = 0f,
+    val localFinished: Boolean = false,
+    val spectatingName: String = "",
+    val gapAheadM: Int = -1,
+    val gapBehindM: Int = -1,
+    val activeMask: Int = 0xFF,
+    val activeCount: Int = 8,
+    val dotColors: IntArray? = null,
+    val localSlot: Int = 0,
+    val viewSlot: Int = 0,
+    val combatEnabled: Boolean = true,
 )
 
 internal class GameRenderer(
@@ -122,6 +136,7 @@ internal class GameRenderer(
     @Volatile var touchAxis: Float? = null
     @Volatile var forward = 0f
     @Volatile var gravity = -9.81f
+    @Volatile var onlineMenuOpen = false
     @Volatile var paused = true
         @Synchronized set(value) {
             field = value
@@ -147,6 +162,16 @@ internal class GameRenderer(
     fun reset(plan: RacePlan?): Int {
         clearInput()
         return session?.reset(owner!!, plan) ?: restart.incrementAndGet()
+    }
+
+    fun startOnline(loading: ServerMsg.RaceLoading, setup: Setup): Int {
+        clearInput()
+        return session?.startOnline(owner!!, loading, setup) ?: restart.incrementAndGet()
+    }
+
+    fun clearOnline(): Int {
+        clearInput()
+        return session?.clearOnline(owner!!) ?: restart.incrementAndGet()
     }
 
     @Synchronized override fun close() {
@@ -295,29 +320,48 @@ internal class GameRenderer(
         return feedback
     }
 
-    @Synchronized override fun onDrawFrame(gl: GL10?) {
-        if (failed || closed || !glReady) return
-        if (session != null) session.frame(owner!!) { round, generation -> drawFrame(round, generation) }
-        else drawFrame(null, restart.get())
+    private fun driveOnline(onlineRound: OnlineRaceRound, dt: Float, nowSec: Float, keys: Int, edge: Int): Boolean {
+        onlineRound.prepare()
+        val start = System.nanoTime()
+        val feedback = onlineRound.advance(dt, nowSec, keys, edge, touchAxis ?: steer, preview, onlineMenuOpen)
+        simTime += System.nanoTime() - start
+        ended = onlineRound.ended
+        damage = onlineRound.damage
+        tone = onlineRound.tone
+        val roster = onlineRound.buildRoster()
+        graphics.moto(
+            onlineRound.data, onlineRound.road, onlineRound.gates, onlineRound.plan, null, onlineRound.countdown,
+            dt, onlineRound.elapsed,
+            podium = false, podiumTime = 0f,
+            replayOrbit = false, tier = qualityTier, outTags = riderTags, roster = roster,
+        )
+        return feedback
     }
 
-    private fun drawFrame(round: MotoRound?, generation: Int) {
+    @Synchronized override fun onDrawFrame(gl: GL10?) {
+        if (failed || closed || !glReady) return
+        if (session != null) session.frameAll(owner!!) { round, onlineRound, generation -> drawFrame(round, onlineRound, generation) }
+        else drawFrame(null, null, restart.get())
+    }
+
+    private fun drawFrame(round: MotoRound?, onlineRound: OnlineRaceRound?, generation: Int) {
         try {
             if (activeGeneration != generation) start(generation)
             val now = System.nanoTime()
             val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.1f)
-            val simDt = if (paused || ended) 0f else dt
+            val isOnline = onlineRound != null
+            val simDt = if (!isOnline && (paused || ended)) 0f else dt
             if (last == 0L) {
                 sampleStart = now; frames = 0; simTime = 0L; fps = 0; simMs = 0f
             }
             last = now
-            if (round == null) {
+            if (round == null && onlineRound == null) {
                 if (mode == Experiment.MOTO || !paused) elapsed += dt
                 damage = max(0f, damage - simDt)
             }
             tone = 0
             val keys = held.get()
-            val edge = if (simDt == 0f && !paused && !ended) 0 else pressed.getAndSet(0)
+            val edge = if (!isOnline && simDt == 0f && !paused && !ended) 0 else pressed.getAndSet(0)
             val feedback = when (mode) {
                 Experiment.PHYSICS -> {
                     data = sandbox!!.frame(simDt, edge and 1 != 0, gravity).floats(data)
@@ -327,7 +371,9 @@ internal class GameRenderer(
                 }
                 Experiment.ARENA -> battle(arena!!, simDt, keys or edge)
                 else -> {
-                    if (round == null) {
+                    if (onlineRound != null) {
+                        driveOnline(onlineRound, dt, now / 1_000_000_000f, keys, edge)
+                    } else if (round == null) {
                         val cfg = preview
                         if (showTracks && previewRoadId != cfg.track) {
                             Circuit(cfg.track.toUByte()).use { c ->
@@ -343,8 +389,9 @@ internal class GameRenderer(
                             onFirstFrame()
                         }
                         return
+                    } else {
+                        drive(round, dt, keys, edge)
                     }
-                    drive(round, dt, keys, edge)
                 }
             }
             if (!firstFrameSent) {
@@ -358,11 +405,15 @@ internal class GameRenderer(
                 frames = 0
                 simTime = 0L
                 sampleStart = now
-                if (!paused && !ended) onFpsSample(fps)
+                if ((!paused || isOnline) && !ended) onFpsSample(fps)
             }
             val replayTick = round?.plan?.replay == true && now - notified > 60_000_000L
             if (notified == 0L || feedback || (ended && !historySent) || tone != 0 || (!ended && now - notified > 85_000_000L) || replayTick) {
-                val hud = round?.status(riderTags, ended && !historySent) ?: status()
+                val hud = when {
+                    onlineRound != null -> onlineRound.status(riderTags)
+                    round != null -> round.status(riderTags, ended && !historySent)
+                    else -> status()
+                }
                 historySent = ended
                 report(hud.copy(fps = fps, ended = ended, tone = tone, ms = simMs, hurt = damage > 0f, generation = activeGeneration), feedback)
                 notified = now

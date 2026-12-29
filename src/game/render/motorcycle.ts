@@ -129,9 +129,14 @@ function wheel(rear: boolean, high: boolean, color: string, mat: Finishes) {
   return group;
 }
 
-export function motorcycle(index: number, mat: Finishes, paint = colors[index], neon = "#00f0ff") {
-  const color = paint,
-    high = index === 0;
+export function motorcycle(
+  index: number,
+  mat: Finishes,
+  paint = colors[index],
+  neon = "#00f0ff",
+  high = index === 0,
+) {
+  const color = paint;
   const root = new T.Group(),
     chassis = new T.Group();
   root.add(chassis);
@@ -309,7 +314,7 @@ export function motorcycle(index: number, mat: Finishes, paint = colors[index], 
 }
 
 // A mapped, tapered shell gives the jacket a continuous print over the spine.
-export function jacket(index: number, mat: Finishes, color: string) {
+export function jacket(index: number, mat: Finishes, color: string, hero = index === 0) {
   const rng = random(index + 3);
   const map = texture(512, 384, (c) => {
     c.fillStyle = "#1a1924";
@@ -341,7 +346,7 @@ export function jacket(index: number, mat: Finishes, color: string) {
     c.translate(254, 0);
     c.scale(0.58, 1);
     c.font = "italic 1000 146px Arial, sans-serif";
-    c.fillText(index === 0 ? "07" : String(index + 10), 0, 261);
+    c.fillText(hero ? "07" : String(index + 10), 0, 261);
     c.fillStyle = color;
     c.font = "italic 900 38px Arial, sans-serif";
     c.fillText("VOLT", 0, 302);

@@ -1,5 +1,6 @@
 package dev.wasmdemo.lab
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -44,9 +45,18 @@ private val paper = Color(0xFFF8F7EF)
 private val accent = Color(0xFFFF7042)
 
 class MainActivity : ComponentActivity() {
+    private val deepLinkRoomKey = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractRoomKeyFromUri(intent.dataString)?.let { deepLinkRoomKey.value = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        extractRoomKeyFromUri(intent?.dataString)?.let { deepLinkRoomKey.value = it }
         val preferences = getSharedPreferences("settings", MODE_PRIVATE)
         setContent {
             var appearance by remember { mutableIntStateOf(preferences.getInt("theme", 0)) }
@@ -55,6 +65,12 @@ class MainActivity : ComponentActivity() {
             val dark = if (appearance == 0) isSystemInDarkTheme() else appearance == 2
             val nav = rememberNavController()
             val entry by nav.currentBackStackEntryAsState()
+            val pendingRoom by deepLinkRoomKey
+            LaunchedEffect(pendingRoom) {
+                if (pendingRoom != null && nav.currentDestination?.route != Experiment.MOTO.name) {
+                    nav.navigate(Experiment.MOTO.name)
+                }
+            }
             val immersive = entry?.destination?.route in listOf(
                 Experiment.ARENA.name, Experiment.MOTO.name, Experiment.PHYSICS.name
             )
@@ -134,7 +150,14 @@ class MainActivity : ComponentActivity() {
                                         Header(experiment.title) { goHome() }
                                         MediaScreen(experiment == Experiment.VIDEO)
                                     }
-                                    else -> GameScreen(experiment, sound, tilt, onBack = { goHome() })
+                                    else -> GameScreen(
+                                        experiment,
+                                        sound,
+                                        tilt,
+                                        onBack = { goHome() },
+                                        initialRoomKey = if (experiment == Experiment.MOTO) pendingRoom else null,
+                                        onConsumeRoomKey = { deepLinkRoomKey.value = null },
+                                    )
                                 }
                             }
                         }

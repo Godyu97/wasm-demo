@@ -2,20 +2,27 @@ mod ai;
 mod challenge;
 mod combat;
 mod items;
+mod multiplayer;
 mod physics;
 mod track;
 
 use challenge::{Challenge, GATES, RADIUS};
 use combat::*;
+pub use items::BOXES;
 use items::*;
+pub use multiplayer::{
+    FINISH_GRACE_SECS, HARD_CAP_SECS, MAX_LAPS, MultiplayerRace, MultiplayerSnapshot,
+    PickupSnapshot, RaceResults, RiderSnapshot, RiderSummary, RoomRaceConfig, SlickSnapshot,
+    SlotConfig, SlotInput, SlotMode, TRACK_COUNT,
+};
 use physics::{Bike, Input};
 pub use track::bank_angle;
 use track::Track;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
-const DT: f32 = 1. / 120.;
-const N: usize = 8;
+pub const DT: f32 = 1. / 120.;
+pub const N: usize = 8;
 const LAPS: usize = 3;
 const STRIDE: usize = 32;
 const HEADER: usize = 8;
@@ -30,6 +37,27 @@ const JAB_RIGHT: u32 = 64;
 const SWITCH: u32 = 128;
 const ACTION: u32 = 256;
 const START_BOOST: u32 = 512;
+
+pub mod input_bits {
+    pub const LEFT: u32 = super::LEFT;
+    pub const RIGHT: u32 = super::RIGHT;
+    pub const GAS: u32 = super::GAS;
+    pub const BRAKE: u32 = super::BRAKE;
+    pub const NITRO: u32 = super::NITRO;
+    pub const JAB_LEFT: u32 = super::JAB_LEFT;
+    pub const JAB_RIGHT: u32 = super::JAB_RIGHT;
+    pub const SWITCH: u32 = super::SWITCH;
+    pub const ACTION: u32 = super::ACTION;
+    pub const START_BOOST: u32 = super::START_BOOST;
+}
+
+pub mod event_bits {
+    pub use crate::combat::{
+        APEX, BOOST, BUMP_LEFT, BUMP_RIGHT, CLASH, COLLECT, CRASH, DRAFT, DRIFT_BOOST, GATE, HIT,
+        KO_BOUNTY, LAND_BOOST, LAUNCH, NEAR_MISS, OIL, PASS, REPAIR, SHIFT, SHOCK, STRIKE, SWING,
+        WALL,
+    };
+}
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub struct Race {
@@ -239,38 +267,7 @@ impl Race {
         self.hits_on_player.fill(0);
         self.nemesis = None;
         self.peak = self.bikes[0].speed;
-        let edge = (self.track.width - 1.75).max(3.5);
-        self.boxes = std::array::from_fn(|i| {
-            let row = i / 3;
-            let col = i % 3;
-            let s = 92. + row as f32 * self.track.length / (BOXES / 3) as f32;
-            let curve = self.track.at(s)[6];
-            let dir = if curve.abs() > 0.0015 {
-                curve.signum()
-            } else if row % 2 == 0 {
-                1.
-            } else {
-                -1.
-            };
-            // Riskier outer/inner lines carry aggressive high-value pickups (Nitro/EMP);
-            // the center line carries balanced pickups along the apex.
-            let x = match col {
-                0 => -dir * edge * 0.78,
-                1 => (curve * 120.).clamp(-0.9, 0.9),
-                _ => dir * edge * 0.74,
-            };
-            let kind = match col {
-                1 => 1 + ((i + i / 6 + 3) % 4) as u8,
-                0 => if row % 2 == 0 { 1 } else { 3 },
-                _ => if row % 3 == 0 { 3 } else if row % 3 == 1 { 1 } else { 2 },
-            };
-            Pickup {
-                s,
-                x,
-                kind,
-                wait: 0.,
-            }
-        });
+        self.boxes = spawn_boxes(&self.track);
         self.oil.fill(Slick::default());
         self.ticks = 0;
         self.position = if self.solo { 1 } else { N };
@@ -712,5 +709,7 @@ impl Race {
     }
 }
 
+#[cfg(test)]
+mod multiplayer_tests;
 #[cfg(test)]
 mod tests;

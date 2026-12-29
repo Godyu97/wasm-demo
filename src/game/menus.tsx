@@ -9,6 +9,7 @@ import {
   ChevronsRight,
   Flag,
   Gauge,
+  Globe,
   LockKeyhole,
   Map,
   Medal,
@@ -24,6 +25,13 @@ import { Course, raceTime } from "./instruments";
 import { colors, names, weapons } from "./simulation";
 import { cups, routes, medalIndex, points, standings, targets } from "./progress";
 import { weaponIcons, weaponNames } from "./weapons";
+import {
+  Lobby,
+  OnlineEntry,
+  OnlineLoading,
+  OnlinePause,
+  OnlineResults,
+} from "./onlineMenus";
 
 export function Brand() {
   return (
@@ -58,6 +66,7 @@ function Home({ s }: { s: Session }) {
       : t("2 CUPS", "双杯赛");
   const buttons = [
     [t("Quick race", "快速比赛"), Flag, () => s.start(), ""],
+    [t("Online Room", "在线对战"), Globe, () => void s.openOnlineEntry(), t("2–8P", "联机")],
     [t("Grand Prix", "锦标赛"), Trophy, () => s.navigate("cup"), cupHint],
     [t("Time trial", "计时挑战"), Timer, () => s.tracks("trial"), ""],
     [t("Garage", "车库"), Wrench, () => s.navigate("garage"), ""],
@@ -505,7 +514,7 @@ function SettingsPanel({ s }: { s: Session }) {
   const c = s.config,
     p = s.profile,
     t = s.label.bind(s),
-    settings = s.mode === "settings";
+    settings = s.mode === "settings" || s.mode === "online_settings";
   return (
     <>
       {settings && (
@@ -784,18 +793,26 @@ export function Panel({ s }: { s: Session }) {
     t = s.label.bind(s);
   if (m === "ready") return <Home s={s} />;
   if (m === "tracks") return <TrackMenu s={s} />;
+  if (m === "online_entry") return <OnlineEntry s={s} />;
+  if (m === "lobby") return <Lobby s={s} />;
+  if (m === "online_loading") return <OnlineLoading s={s} />;
+  if (m === "online_paused") return <OnlinePause s={s} />;
+  if (m === "online_finished") return <OnlineResults s={s} />;
   const done = m === "finished",
     cup = s.event === "cup",
     spec = s.cupSpec,
     rounds = s.cupRounds();
   const final = cup && rounds.length === spec.tracks.length;
-  const title = {
+  const title: Record<string, string> = {
     garage: t("Garage", "车库"),
     settings: t("Settings", "设置"),
+    online_settings: t("Settings", "设置"),
     controls: t("Controls", "操作指南"),
+    online_controls: t("Controls", "操作指南"),
     paused: t("Paused", "比赛暂停"),
     cup: t(spec.en, spec.zh),
     racing: "",
+    online_racing: "",
     finished: final
       ? standings(rounds)[0].id === 0
         ? t(spec.en + " champion", spec.zh + "总冠军")
@@ -803,7 +820,8 @@ export function Panel({ s }: { s: Session }) {
       : !s.sim.solo && s.sim.now[1] === 1
         ? t("Victory", "本站冠军")
         : t("Race complete", "完赛"),
-  }[m];
+  };
+  const heading = title[m] ?? "";
   const wide = (done && !s.sim.solo) || (m === "cup" && rounds.length > 0 && rounds.length < spec.tracks.length);
   const side = m === "garage";
   return (
@@ -814,7 +832,7 @@ export function Panel({ s }: { s: Session }) {
           {t("Drag to rotate", "拖动车身旋转视角")}
         </div>
       )}
-      <section key={m} className={"pit" + (wide ? " wide" : "")} role="dialog" aria-label={title}>
+      <section key={m} className={"pit" + (wide ? " wide" : "")} role="dialog" aria-label={heading}>
         {!done && (
           <button className="close" aria-label={t("Back", "返回")} onClick={() => s.pause()}>
             <X />
@@ -825,10 +843,12 @@ export function Panel({ s }: { s: Session }) {
           {"　//　"}
           {m === "cup" ? "GRAND PRIX" : t(routes[s.track].en, routes[s.track].zh)}
         </small>
-        <h2>{title}</h2>
+        <h2>{heading}</h2>
         {m === "garage" && <Garage s={s} />}
         {m === "cup" && <Cup s={s} />}
-        {(m === "settings" || m === "controls") && <SettingsPanel s={s} />}
+        {(m === "settings" || m === "controls" || m === "online_settings" || m === "online_controls") && (
+          <SettingsPanel s={s} />
+        )}
         {(done || m === "paused") && <RaceSummary s={s} />}
       </section>
     </div>

@@ -1,144 +1,40 @@
 import init, { Race } from "@/engine/rust_engine";
 import { Quaternion, Vector3 } from "three";
+import {
+  BOX_START,
+  Control,
+  Field,
+  HEADER,
+  RIDERS,
+  Road,
+  STRIDE,
+  Signal,
+  bankAngle,
+  colors,
+  items,
+  names,
+  weapons,
+  type RaceStats,
+  type RaceView,
+} from "./types";
 
-export const RIDERS = 8,
-  STRIDE = 32,
-  HEADER = 8,
-  BOX_START = HEADER + RIDERS * STRIDE;
-export const enum Field {
-  X,
-  Y,
-  Z,
-  Qx,
-  Qy,
-  Qz,
-  Qw,
-  Lean,
-  Speed,
-  Distance,
-  Offset,
-  Lateral,
-  Slip,
-  Health,
-  Stamina,
-  Nitro,
-  Boost,
-  Weapon,
-  Side,
-  Phase,
-  Item,
-  Cooldown,
-  Crash,
-  Stun,
-  Events,
-  HitDirection,
-  Shield,
-  Steering,
-  Slide,
-  Lap,
-  Finish,
-  Pitch,
-}
-export const enum Signal {
-  Hit = 1,
-  Crash = 2,
-  Wall = 4,
-  Strike = 8,
-  Collect = 16,
-  Shock = 32,
-  Repair = 64,
-  Oil = 128,
-  Swing = 256,
-  Boost = 512,
-  BumpLeft = 1024,
-  BumpRight = 2048,
-  Gate = 4096,
-  Draft = 8192,
-  Pass = 16384,
-  Launch = 32768,
-  Apex = 65536,
-  DriftBoost = 131072,
-  Shift = 262144,
-  LandBoost = 524288,
-  NearMiss = 1048576,
-  Clash = 2097152,
-  KoBounty = 4194304,
-}
-export const enum Control {
-  Left = 1,
-  Right = 2,
-  Gas = 4,
-  Brake = 8,
-  Nitro = 16,
-  StrikeLeft = 32,
-  StrikeRight = 64,
-  Switch = 128,
-  Use = 256,
-  Launch = 512,
-}
-export const weapons = ["Fist", "Kick", "Chain", "Bat"];
-export const items = ["Empty", "Turbo", "Oil slick", "EMP", "Repair"];
-export const names = ["Rider", "Viper", "Blaze", "Nova", "Ghost", "Havoc", "Jinx", "Rook"];
-export const colors = [
-  "#ff2420",
-  "#00aaff",
-  "#ffb10b",
-  "#c555ff",
-  "#e5f6ff",
-  "#83fa2e",
-  "#ff285c",
-  "#13fadb",
-];
-
-const BANK_GAIN = [16, 12, 20, 15, 14, 13, 11];
-export function bankAngle(trackId: number, curve: number) {
-  const gain = BANK_GAIN[Math.min(6, Math.max(0, trackId))];
-  return Math.max(-0.22, Math.min(0.22, -curve * gain));
-}
-
-export class Road {
-  constructor(
-    readonly table: Float32Array,
-    readonly length: number,
-    readonly width: number,
-  ) {}
-  get count() {
-    return this.table.length / 7;
-  }
-  wrap(s: number) {
-    return ((s % this.length) + this.length) % this.length;
-  }
-  delta(a: number, b: number) {
-    return this.wrap(b - a + this.length * 0.5) - this.length * 0.5;
-  }
-  sample(s: number, axis: number) {
-    const v = (this.wrap(s) * this.count) / this.length;
-    const i = Math.floor(v),
-      t = v - i;
-    const a = this.table[i * 7 + axis],
-      b = this.table[((i + 1) % this.count) * 7 + axis];
-    return a + (b - a) * t;
-  }
-  point(s: number, x = 0, y = 0, out = new Vector3()) {
-    return out.set(
-      this.sample(s, 0) - x * this.sample(s, 4),
-      this.sample(s, 1) + y,
-      this.sample(s, 2) + x * this.sample(s, 3),
-    );
-  }
-  bank(trackId: number, s: number) {
-    return bankAngle(trackId, this.sample(s, 6));
-  }
-  bankedPoint(trackId: number, s: number, x = 0, y = 0, out = new Vector3()) {
-    const b = this.bank(trackId, s);
-    const cb = Math.cos(b),
-      sb = Math.sin(b);
-    return this.point(s, x * cb - y * sb, x * sb + y * cb, out);
-  }
-  yaw(s: number) {
-    return Math.atan2(-this.sample(s, 3), -this.sample(s, 4));
-  }
-}
+export {
+  BOX_START,
+  Control,
+  Field,
+  HEADER,
+  RIDERS,
+  Road,
+  STRIDE,
+  Signal,
+  bankAngle,
+  colors,
+  items,
+  names,
+  weapons,
+  type RaceStats,
+  type RaceView,
+};
 
 let engine: ReturnType<typeof init> | undefined;
 export async function openRace() {
@@ -151,7 +47,7 @@ export async function openRace() {
 }
 
 // Two alternating slices of linear WASM memory. No per-frame state serialization.
-export class Simulation {
+export class Simulation implements RaceView {
   private views: Float32Array[];
   private a = new Quaternion();
   private b = new Quaternion();
@@ -161,6 +57,19 @@ export class Simulation {
   alpha = 0;
   held = 0;
   pressed = 0;
+  readonly isOnline = false;
+  readonly combatEnabled = true;
+  readonly localSlot = 0;
+  viewSlot = 0;
+  readonly graceLeft = 0;
+  activeSlots = Array.from({ length: RIDERS }, () => true);
+  slotPaint = [...colors];
+  slotNeon = [...colors];
+  slotNames = [...names];
+  slotIsBot = Array.from({ length: RIDERS }, (_, i) => i > 0);
+  get activeCount() {
+    return this.solo ? 1 : this.activeSlots.reduce((n, on) => n + (on ? 1 : 0), 0);
+  }
   constructor(
     private race: Race,
     private memory: WebAssembly.Memory,
@@ -228,16 +137,30 @@ export class Simulation {
     return this.race.nemesis();
   }
   distanceTo(id: number) {
-    return this.now[HEADER + id * STRIDE + Field.Distance] - this.now[HEADER + Field.Distance];
+    const ref = this.viewSlot;
+    return this.now[HEADER + id * STRIDE + Field.Distance] - this.now[HEADER + ref * STRIDE + Field.Distance];
   }
   finishGap(id: number) {
     const finish = this.now[HEADER + id * STRIDE + Field.Finish];
     return finish ? (finish - this.now[4]).toFixed(3) + " s" : null;
   }
+  rankOf(slot: number) {
+    const d = this.now[HEADER + slot * STRIDE + Field.Distance];
+    const f = this.now[HEADER + slot * STRIDE + Field.Finish];
+    let rank = 1;
+    for (let j = 0; j < RIDERS; j++) {
+      if (j === slot || !this.activeSlots[j]) continue;
+      const jf = this.now[HEADER + j * STRIDE + Field.Finish];
+      const jd = this.now[HEADER + j * STRIDE + Field.Distance];
+      if ((jf || Infinity) < (f || Infinity) || ((jf || Infinity) === (f || Infinity) && jd > d)) rank++;
+    }
+    return rank;
+  }
   order() {
     const read = (id: number, f: Field) => this.now[HEADER + id * STRIDE + f];
     return names
       .map((_, i) => i)
+      .filter((i) => this.activeSlots[i])
       .sort(
         (a, b) =>
           (read(a, Field.Finish) || Infinity) - (read(b, Field.Finish) || Infinity) ||
@@ -251,6 +174,7 @@ export class Simulation {
     this.trackId = track;
     this.race.configure(track, weapon);
     this.solo = solo;
+    this.activeSlots = Array.from({ length: RIDERS }, (_, i) => !solo || i === 0);
     this.race.setup(tune);
     this.race.contest(level, laps, solo);
     this.gates = Array.from({ length: this.race.gate_count() }, (_, i) => ({
@@ -301,7 +225,7 @@ export class Simulation {
     this.prev = this.views[1 - current];
     this.now = this.views[current];
   }
-  value(field: Field, index = 0) {
+  value(field: Field, index = this.viewSlot) {
     const n = HEADER + index * STRIDE + field;
     return this.prev[n] + (this.now[n] - this.prev[n]) * this.alpha;
   }

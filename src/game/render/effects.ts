@@ -1,6 +1,6 @@
 import * as T from "three";
 import { BlendFunction, Effect, EffectAttribute } from "postprocessing";
-import { Field as F, HEADER, STRIDE, BOX_START, RIDERS, Simulation } from "../simulation";
+import { Field as F, HEADER, STRIDE, BOX_START, RIDERS, type RaceView } from "../simulation";
 import { texture } from "./geometry";
 import { uploadInstances, uploadSpan } from "./uploads";
 
@@ -187,7 +187,7 @@ function facetedCoreGeometry() {
   return geo;
 }
 
-export function pickups(sim: Simulation) {
+export function pickups(sim: RaceView) {
   const root = new T.Group();
   const total = sim.now[5];
   const capacity = Math.max(1, total);
@@ -224,7 +224,7 @@ export function pickups(sim: Simulation) {
     root,
     update(time: number) {
       const current = sim.now,
-        s = sim.value(F.Distance);
+        s = sim.value(F.Distance, sim.viewSlot);
       let count = 0;
       for (let i = 0; i < total; i++) {
         const n = BOX_START + 4 * i,
@@ -486,7 +486,7 @@ export function skidMarks() {
       uploadSpan(birth, 0, birth.count);
       cursor = 0;
     },
-    update(sim: Simulation, visible: { root: T.Object3D }[], time: number) {
+    update(sim: RaceView, visible: { root: T.Object3D }[], time: number) {
       uTime.value = time;
       const s = sim.now;
       const start = cursor;

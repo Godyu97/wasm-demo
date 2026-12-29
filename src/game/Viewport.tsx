@@ -55,6 +55,7 @@ export default function Viewport({ session, ready }: { session: Session; ready: 
   const track = session.track;
   const showroom = session.showroom;
   const raceTrack = showroom ? -1 : track;
+  const stageVersion = session.stageVersion;
 
   // Mount WebGLRenderer, Scene, Camera, and EffectComposer once (zero mid-race rebuilds).
   useEffect(() => {
@@ -126,8 +127,8 @@ export default function Viewport({ session, ready }: { session: Session; ready: 
       const active = stageRef.current;
       if (!active || active.showroom !== s.showroom || (!s.showroom && active.track !== s.track)) return;
 
-      const still = s.showroom || s.mode === "finished";
-      const paused = !still && s.mode !== "racing";
+      const still = s.showroom || s.mode === "finished" || s.mode === "online_finished";
+      const paused = !still && !s.isWorldLive;
       const changed = resolution.configure(s.config.quality, window.devicePixelRatio || 1, still);
       if (guide !== s.profile.guide) {
         guide = s.profile.guide;
@@ -163,6 +164,7 @@ export default function Viewport({ session, ready }: { session: Session; ready: 
         composer.render(0);
         gl.info.reset();
         readyRef.current();
+        s.notifyStageLoaded();
         return;
       }
       composer.render(dt);
@@ -176,7 +178,7 @@ export default function Viewport({ session, ready }: { session: Session; ready: 
       if (elapsed >= 1) {
         const fps = count / elapsed;
         window.__motoStats = { fps: Math.round(fps), calls, triangles, dpr, tier };
-        if (s.mode === "racing") resolution.sample(fps);
+        if (s.isWorldLive) resolution.sample(fps);
         count = elapsed = 0;
       }
     };
@@ -219,7 +221,7 @@ export default function Viewport({ session, ready }: { session: Session; ready: 
       stageRef.current?.stage.dispose();
       stageRef.current = null;
     };
-  }, [session, showroom, raceTrack, art]);
+  }, [session, showroom, raceTrack, stageVersion, art]);
 
   // Hot-swap garage bike paint/neon in-place without rebuilding environment or reflectors.
   useEffect(() => {

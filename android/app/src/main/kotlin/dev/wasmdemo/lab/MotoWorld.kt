@@ -1530,13 +1530,14 @@ internal class TrackScene(
     private val idMat = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private val tmpMat = FloatArray(16)
 
-    private fun updateRoadLights(playerDist: Float, state: FloatArray, solo: Boolean) {
+    private fun updateRoadLights(playerDist: Float, state: FloatArray, solo: Boolean, activeMask: Int, online: Boolean) {
         lightPixels.fill(0)
         val ridersCount = if (solo) 1 else 8
         val edge = road.width + 0.9f
         for (i in 0 until ridersCount) {
+            if (!solo && ((activeMask ushr i) and 1) == 0) continue
             val base = 8 + i * 32
-            if (state[base + 30] > 0f) continue
+            if (!online && state[base + 30] > 0f) continue
             val x = 16f + 16f * state[base + 10] / edge
             val y = (road.delta(playerDist, state[base + 9]) + 9f) * 128f * 5f / (segLen * 3f)
             if (y < 0f || y >= 144f) continue
@@ -1611,6 +1612,9 @@ internal class TrackScene(
         tier: Int,
         time: Float,
         instanced: Boolean,
+        activeMask: Int = 0xFF,
+        viewSpeed: Float = state[16],
+        online: Boolean = false,
     ) {
         val fogR = if (trackId == 0) 0.64f else if (trackId == 1) 0.16f else 0.20f
         val fogG = if (trackId == 0) 0.33f else if (trackId == 1) 0.22f else 0.25f
@@ -1633,7 +1637,7 @@ internal class TrackScene(
         }
 
         // 3. Asphalt road with normal map, wear/puddle mask, neon rail reflections & vehicle lights
-        if (tier >= 2) updateRoadLights(playerDist, state, solo)
+        if (tier >= 2) updateRoadLights(playerDist, state, solo, activeMask, online)
         val firstSeg = Math.floorMod(floor(road.wrap(playerDist - segLen) / segLen).toInt(), segments)
         val ash = shaders.asphalt
         ash.use()
@@ -1790,7 +1794,7 @@ internal class TrackScene(
                 glUniformMatrix4fv(rl.u("uVP"), 1, false, vp, 0)
                 glUniform1f(rl.u("uOriginM"), playerDist)
                 glUniform1f(rl.u("uLengthM"), road.length)
-                glUniform1f(rl.u("uVelocity"), state[16])
+                glUniform1f(rl.u("uVelocity"), viewSpeed)
                 glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
                 road.visibleLine(playerDist) { first, vertices ->
                     lineMesh.drawSingle(idMat, first = first, count = vertices)

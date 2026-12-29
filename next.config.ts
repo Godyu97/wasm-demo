@@ -5,6 +5,12 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    turbopackMemoryEviction: "full",
+    turbopackGc: {
+      rootTtlMs: 60 * 60 * 1000,
+    },
+  },
   turbopack: {
     resolveAlias: {
       // Use one ESM bundle so production chunks share Mediabunny's packet classes.

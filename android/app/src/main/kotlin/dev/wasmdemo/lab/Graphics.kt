@@ -5,7 +5,30 @@ import android.opengl.GLES20.*
 import android.opengl.Matrix
 import kotlin.math.*
 
-internal data class RiderTag(val id: Int, val name: String, val x: Float, val y: Float, val gapM: Int, val color: Int)
+internal data class RiderTag(
+    val id: Int,
+    val name: String,
+    val x: Float,
+    val y: Float,
+    val gapM: Int,
+    val color: Int,
+    val hp: Float = 100f,
+    val striking: Boolean = false,
+    val isNemesis: Boolean = false,
+    val isBot: Boolean = false,
+)
+
+internal class MotoRenderRoster(
+    val viewSlot: Int = 0,
+    val localSlot: Int = 0,
+    val activeMask: Int = 0xFF,
+    val botMask: Int = 0xFE,
+    val paints: IntArray = IntArray(8) { riders[it] },
+    val neons: IntArray = IntArray(8) { riders[it] },
+    val labels: Array<String> = names.toTypedArray(),
+    val nemesisSlot: Int = -1,
+    val online: Boolean = false,
+)
 
 internal class Graphics(private val assets: AssetManager, private val instanced: Boolean) {
     private var shaders: ShaderLib? = null
@@ -21,8 +44,9 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
 
     private var motoAssets: MotoAssets? = null
     private var bikes: Array<BikeRig?> = arrayOfNulls(8)
-    private var playerBody = -1
-    private var playerLights = -1
+    private val slotPaint = IntArray(8) { -1 }
+    private val slotNeon = IntArray(8) { -1 }
+    private val slotHigh = BooleanArray(8)
     private var garageScene: GarageScene? = null
     private var trackScene: TrackScene? = null
     private var activeTrackId = -1
@@ -89,22 +113,16 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
         }
     }
 
-    private fun ensurePlayerBike(bodyIdx: Int, lightIdx: Int): BikeRig {
-        val b = bodyIdx.coerceIn(0, paint.lastIndex)
-        val l = lightIdx.coerceIn(0, neon.lastIndex)
-        if (bikes[0] == null || playerBody != b || playerLights != l) {
-            bikes[0]?.dispose()
-            bikes[0] = BikeRig(0, paint[b], neon[l], high = true, ensureMotoAssets())
-            playerBody = b
-            playerLights = l
+    private fun ensureBike(slot: Int, paintHex: Int, neonHex: Int, high: Boolean): BikeRig {
+        val idx = slot.coerceIn(0, 7)
+        if (bikes[idx] == null || slotPaint[idx] != paintHex || slotNeon[idx] != neonHex || slotHigh[idx] != high) {
+            bikes[idx]?.dispose()
+            bikes[idx] = BikeRig(idx, paintHex, neonHex, high = high, ensureMotoAssets())
+            slotPaint[idx] = paintHex
+            slotNeon[idx] = neonHex
+            slotHigh[idx] = high
         }
-        return bikes[0]!!
-    }
-
-    private fun ensureRivalBike(id: Int): BikeRig {
-        return bikes[id] ?: BikeRig(id, riders[id], riders[id], high = false, ensureMotoAssets()).also {
-            bikes[id] = it
-        }
+        return bikes[idx]!!
     }
 
     fun physics(data: FloatArray) {
@@ -137,9 +155,11 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
             activeTrackId = -1
         }
         val sc = garageScene ?: GarageScene(assets, whiteTex, skyDome!!).also { garageScene = it }
-        val hero = ensurePlayerBike(cfg.body, cfg.lights)
+        val b = cfg.body.coerceIn(0, paint.lastIndex)
+        val l = cfg.lights.coerceIn(0, neon.lastIndex)
+        val hero = ensureBike(0, paint[b], neon[l], high = true)
         val r = if (previewRoadTrack == cfg.track) previewRoad else null
-        sc.render(sh, hero, angle, neon[cfg.lights.coerceIn(0, neon.lastIndex)], showTracks, detail, r, cfg.track, aspect, vpW, vpH, dt, time, selectedWeapon = cfg.weapon)
+        sc.render(sh, hero, angle, neon[l], showTracks, detail, r, cfg.track, aspect, vpW, vpH, dt, time, selectedWeapon = cfg.weapon)
     }
 
     fun moto(
@@ -156,6 +176,7 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
         replayOrbit: Boolean,
         tier: Int,
         outTags: MutableList<RiderTag>,
+        roster: MotoRenderRoster? = null,
     ) {
         outTags.clear()
         val sh = shaders ?: return
@@ -172,17 +193,25 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
             activeTrackId = cfg.track
         }
         val ts = trackScene!!
-        val hero = ensurePlayerBike(cfg.body, cfg.lights)
-        val playerDist = s[17]
-        val playerOffset = s[18]
-        val playerSpeed = s[16]
-        val playerLean = s[15]
-        val playerY = s[9]
+        val viewSlot = (roster?.viewSlot ?: 0).coerceIn(0, 7)
+        val activeMask = roster?.activeMask ?: 0xFF
+        val online = roster?.online == true
+        val viewBase = 8 + 32 * viewSlot
+
+        val viewPaint = roster?.paints?.getOrNull(viewSlot) ?: paint[cfg.body.coerceIn(0, paint.lastIndex)]
+        val viewNeon = roster?.neons?.getOrNull(viewSlot) ?: neon[cfg.lights.coerceIn(0, neon.lastIndex)]
+        val hero = ensureBike(viewSlot, viewPaint, viewNeon, high = true)
+
+        val playerDist = s[viewBase + 9]
+        val playerOffset = s[viewBase + 10]
+        val playerSpeed = s[viewBase + 8]
+        val playerLean = s[viewBase + 7]
+        val playerY = s[viewBase + 1]
         val playerGround = road.sample(playerDist, 1)
         val flight = max(0f, playerY - playerGround)
-        val playerEvents = s[32].toInt()
-        val wrecked = s[30] > 0f && !plan.replay
-        val playerBoost = !plan.replay && s[24] > 0f && !wrecked
+        val playerEvents = s[viewBase + 24].toInt()
+        val wrecked = s[viewBase + 22] > 0f && !plan.replay
+        val playerBoost = !plan.replay && s[viewBase + 16] > 0f && !wrecked
 
         // 1. Update camera
         val hitPower = when {
@@ -193,7 +222,7 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
             playerEvents and (1024 or 2048) != 0 -> 0.34f
             else -> 0f
         }
-        val hitSide = if (playerEvents and 4 != 0) sign(playerOffset) else -s[33]
+        val hitSide = if (playerEvents and 4 != 0) sign(playerOffset) else -s[viewBase + 25]
         val touchdown = if (podium || replayOrbit) 0f else chase.update(
             road, playerDist, playerSpeed, playerOffset, playerLean, playerY,
             wrecked, playerBoost, playerEvents, hitSide, hitPower, countdown, aspect, dt, time,
@@ -218,7 +247,7 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
             chase.eyeY = chase.tgtY + dy * (1f + 0.32f * (pull - 1f))
         }
         if (podium) {
-            chase.podium(road, playerDist, playerOffset, s[8], playerY, s[10], podiumTime, aspect > 1.2f, aspect)
+            chase.podium(road, playerDist, playerOffset, s[viewBase + 0], playerY, s[viewBase + 2], podiumTime, aspect > 1.2f, aspect)
         } else if (replayOrbit && plan.replay) {
             val ang = 0.85f + time * 0.42f
             val rad = if (aspect < 1f) 5.8f else 4.9f
@@ -244,7 +273,11 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
 
         glDisable(GL_CULL_FACE)
         // 2. Render sky, ocean, asphalt, cliffs/skyscrapers/spires, gantry, racing line, gates, pickups, rain
-        ts.drawWorld(sh, vp, view, chase.eyeX, chase.eyeY, chase.eyeZ, playerDist, s, plan.solo, cfg.guide, podium, tier, time, instanced)
+        ts.drawWorld(
+            sh, vp, view, chase.eyeX, chase.eyeY, chase.eyeZ, playerDist, s,
+            plan.solo, cfg.guide, podium, tier, time, instanced,
+            activeMask = activeMask, viewSpeed = playerSpeed, online = online,
+        )
 
         // 3. Render motorcycles & riders + collect flames, exhaust ribbons, weapon trails & particles
         val sfx = screenFx!!
@@ -257,50 +290,53 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
         // Light uniforms belong to the lit program and survive shader switches.
         ts.prepareRiderLights(sh, chase.eyeX, chase.eyeY, chase.eyeZ, vp)
 
-        val count = if (plan.solo || podium) 1 else 8
+        val count = if (plan.solo || (podium && !online)) 1 else 8
         for (i in 0 until count) {
+            if (!plan.solo && ((activeMask ushr i) and 1) == 0) continue
+            val isView = i == viewSlot
             val base = 8 + 32 * i
-            if (i > 0 && s[base + 30] > 0f) continue
-            val d = if (i == 0) 0f else road.delta(playerDist, s[base + 9])
-            if (i > 0) {
+            if (!online && !isView && s[base + 30] > 0f) continue
+            val d = if (isView) 0f else road.delta(playerDist, s[base + 9])
+            val colHex = roster?.paints?.getOrNull(i) ?: if (i == 0) paint[cfg.body.coerceIn(0, paint.lastIndex)] else riders[i]
+            val neonHex = roster?.neons?.getOrNull(i) ?: if (i == 0) neon[cfg.lights.coerceIn(0, neon.lastIndex)] else riders[i]
+            if (!isView) {
                 if (d >= cutoff && d < 210f) {
                     fillPose(rootMat, s, base)
-                    proxyList.addHex(rootMat, riders[i])
+                    proxyList.addHex(rootMat, colHex)
                     continue
                 }
                 if (d < -3.8f || d >= cutoff) continue
             }
 
-            if (i == 0 && plan.replay) {
+            if (isView && plan.replay) {
                 road.fillMatrix(rootMat, playerDist, playerOffset, flight)
             } else {
                 fillPose(rootMat, s, base)
             }
-            val rig = if (i == 0) hero else ensureRivalBike(i)
+            val rig = if (isView) hero else ensureBike(i, colHex, neonHex, high = false)
             val lean = s[base + 7]
             val steer = s[base + 27]
             val spd = s[base + 8]
-            val bst = if (i == 0 && plan.replay) false else (s[base + 16] > 0f && s[base + 22] <= 0f)
+            val bst = if (isView && plan.replay) false else (s[base + 16] > 0f && s[base + 22] <= 0f)
             val stun = if (plan.replay) 0f else s[base + 23]
             val crash = if (plan.replay) 0f else s[base + 22]
             val hitDir = if (plan.replay) 0f else s[base + 25]
             val side = if (plan.replay) 0f else s[base + 18]
             val phase = if (plan.replay) 0f else s[base + 19]
             val weapon = if (plan.replay) 0 else s[base + 17].toInt()
-            val gDrop = if (i == 0) flight else max(0f, s[base + 1] - road.sample(s[base + 9], 1))
+            val gDrop = if (isView) flight else max(0f, s[base + 1] - road.sample(s[base + 9], 1))
             val events = if (plan.replay) 0 else s[base + 24].toInt()
 
-            val colHex = if (i == 0) paint[cfg.body.coerceIn(0, paint.lastIndex)] else riders[i]
-            val exR = (if (i == 0) 0.04f else (colHex shr 16 and 255) / 255f)
-            val exG = (if (i == 0) 0.52f else (colHex shr 8 and 255) / 255f)
-            val exB = (if (i == 0) 1.0f else (colHex and 255) / 255f)
+            val exR = if (isView && !online) 0.04f else (neonHex shr 16 and 255) / 255f
+            val exG = if (isView && !online) 0.52f else (neonHex shr 8 and 255) / 255f
+            val exB = if (isView && !online) 1.0f else (neonHex and 255) / 255f
             val rx = rootMat[0]; val ry = rootMat[1]; val rz = rootMat[2]
             val fxX = -rootMat[8]; val fxZ = -rootMat[10]
 
             // Grounding contact shadow directly under tires during races (before bike draw so tires stay crisp)
             val sq = shadowQuad
             if (sq != null && gDrop < 2.4f && contactShadowTex != 0) {
-                val sAlpha = ((1f - gDrop * 0.38f) * if (i == 0) 0.76f else 0.62f).coerceIn(0f, 0.78f)
+                val sAlpha = ((1f - gDrop * 0.38f) * if (isView) 0.76f else 0.62f).coerceIn(0f, 0.78f)
                 val spread = 1f + gDrop * 0.25f
                 glEnable(GL_BLEND)
                 glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
@@ -327,9 +363,9 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
                 showroom = false, groundDrop = gDrop,
                 onFlame = { fm, len -> sfx.addFlame(fm, len) },
                 onExhaust = { lNoz, rNoz ->
-                    val on = bst && (i > 0 || tier > 0)
-                    rb.feed(i * 3, lNoz[0], lNoz[1], lNoz[2], rx, ry, rz, if (i == 0) 0.19f else 0.1f, exR, exG, exB, on, dt)
-                    rb.feed(i * 3 + 1, rNoz[0], rNoz[1], rNoz[2], rx, ry, rz, if (i == 0) 0.19f else 0.1f, exR, exG, exB, on, dt)
+                    val on = bst && (!isView || tier > 0)
+                    rb.feed(i * 3, lNoz[0], lNoz[1], lNoz[2], rx, ry, rz, if (isView) 0.19f else 0.1f, exR, exG, exB, on, dt)
+                    rb.feed(i * 3 + 1, rNoz[0], rNoz[1], rNoz[2], rx, ry, rz, if (isView) 0.19f else 0.1f, exR, exG, exB, on, dt)
                 },
                 onTip = { tw ->
                     tipSeen = true
@@ -340,17 +376,34 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
                 rb.feed(i * 3 + 2, rootMat[12], rootMat[13] + 1f, rootMat[14], 0f, 1f, 0f, 0.14f, 1f, 0.75f, 0.22f, false, dt, true, rootMat[12], rootMat[13], rootMat[14])
             }
             if (!plan.replay && (dt > 0f || events != 0)) {
-                pfx.emitBike(i, events, s[base + 10], lean, s[base + 12], spd, bst, crash > 0f, rootMat[12], rootMat[13], rootMat[14], fxX, fxZ, dt, tier, if (i == 0) touchdown else 0f)
+                pfx.emitBike(i, events, s[base + 10], lean, s[base + 12], spd, bst, crash > 0f, rootMat[12], rootMat[13], rootMat[14], fxX, fxZ, dt, tier, if (isView) touchdown else 0f)
             }
-            // Collect projected screen coords for rival floating badges (only rivals within 5..75m ahead!)
-            if (i > 0 && d in 3f..72f) {
+            // Collect projected screen coords for rival floating badges
+            val minTagDist = if (online) 1.5f else 3f
+            val maxTagDist = if (online) 82f else 72f
+            if (!isView && d in minTagDist..maxTagDist) {
                 mv[0] = rootMat[12]; mv[1] = rootMat[13] + 2.1f; mv[2] = rootMat[14]; mv[3] = 1f
                 Matrix.multiplyMV(screenPt, 0, vp, 0, mv, 0)
                 if (screenPt[3] > 0.1f) {
                     val nx = screenPt[0] / screenPt[3]
                     val ny = screenPt[1] / screenPt[3]
                     if (nx in -0.92f..0.92f && ny in -0.82f..0.82f) {
-                        outTags.add(RiderTag(i, names[i], (nx + 1f) * 0.5f, (1f - ny) * 0.5f, d.roundToInt(), riders[i]))
+                        val label = roster?.labels?.getOrNull(i)?.takeIf { it.isNotEmpty() } ?: names[i]
+                        val isBot = roster?.let { ((it.botMask ushr i) and 1) != 0 } ?: (i > 0)
+                        outTags.add(
+                            RiderTag(
+                                id = i,
+                                name = label,
+                                x = (nx + 1f) * 0.5f,
+                                y = (1f - ny) * 0.5f,
+                                gapM = d.roundToInt(),
+                                color = colHex,
+                                hp = s[base + 13],
+                                striking = side != 0f && phase >= 0f && phase < 1.3f,
+                                isNemesis = roster?.nemesisSlot == i,
+                                isBot = isBot,
+                            )
+                        )
                     }
                 }
             }
@@ -413,7 +466,7 @@ internal class Graphics(private val assets: AssetManager, private val instanced:
     private fun releaseAll() {
         bikes.forEach { it?.dispose() }
         bikes = arrayOfNulls(8)
-        playerBody = -1; playerLights = -1
+        slotPaint.fill(-1); slotNeon.fill(-1); slotHigh.fill(false)
         garageScene?.dispose(); garageScene = null
         trackScene?.dispose(); trackScene = null; activeTrackId = -1
         arenaScene?.dispose(); arenaScene = null

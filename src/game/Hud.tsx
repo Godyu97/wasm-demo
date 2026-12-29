@@ -120,7 +120,7 @@ function TouchControls({ session }: { session: Session }) {
             "gasPedal",
           )}
       </div>
-      {!session.sim.solo && (
+      {!session.sim.solo && session.sim.combatEnabled && (
         <>
           {control(
             C.StrikeLeft,
@@ -156,6 +156,25 @@ export default function Hud({ session, mode, sound }: { session: Session; mode: 
     t = session.label.bind(session);
   const Weapon = weaponIcons[weapon],
     Item = itemIcons[item];
+  const racingHud =
+    mode === "racing" ||
+    mode === "online_racing" ||
+    mode === "online_paused" ||
+    mode === "online_controls" ||
+    mode === "online_settings";
+  const activeDriving = mode === "racing" || mode === "online_racing";
+  const showTools =
+    mode === "ready" ||
+    mode === "racing" ||
+    mode === "online_racing" ||
+    mode === "online_entry" ||
+    mode === "lobby";
+  const showLang = mode === "ready" || mode === "online_entry" || mode === "lobby";
+  const showGear =
+    activeDriving &&
+    !session.sim.solo &&
+    session.sim.combatEnabled &&
+    !session.isLocalFinishedOnline;
   return (
     <div
       lang={p.zh ? "zh-CN" : "en"}
@@ -165,85 +184,83 @@ export default function Hud({ session, mode, sound }: { session: Session; mode: 
       className="hud absolute inset-0 pointer-events-none"
     >
       <div className="shading absolute inset-0" />
-      {mode !== "racing" && <Panel s={session} />}
-      {(mode === "ready" || mode === "racing") && (
-        <>
-          {mode === "racing" && <Instruments session={session} onGear={onGear} />}
-          <div className="tools absolute flex pointer-events-auto">
-            {mode === "ready" && (
-              <button
-                aria-label={t("中文", "English")}
-                title={t("简体中文", "English")}
-                onClick={() => session.changeProfile({ zh: !p.zh })}
-              >
-                {t("中", "EN")}
-              </button>
-            )}
+      {racingHud && <Instruments session={session} onGear={onGear} />}
+      {!activeDriving && <Panel s={session} />}
+      {showTools && (
+        <div className="tools absolute flex pointer-events-auto">
+          {showLang && (
             <button
-              aria-label={sound ? t("Mute sound", "静音") : t("Enable sound", "开启声音")}
-              title="Sound (M)"
-              aria-pressed={sound}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                session.toggleSound();
-              }}
+              aria-label={t("中文", "English")}
+              title={t("简体中文", "English")}
+              onClick={() => session.changeProfile({ zh: !p.zh })}
             >
-              {sound ? <Volume2 /> : <VolumeX />}
+              {t("中", "EN")}
             </button>
-            <button
-              aria-label={t("Controls", "操作指南")}
-              title={t("Controls (H)", "操作指南 (H)")}
-              onClick={() => session.controls()}
-            >
-              <Keyboard />
-            </button>
-            {mode === "ready" && (
-              <button
-                aria-label={t("Settings", "设置")}
-                title={t("Settings", "设置")}
-                onClick={() => session.navigate("settings")}
-              >
-                <Settings />
-              </button>
-            )}
-            {mode === "racing" && (
-              <button aria-label={t("Pause", "暂停")} title="Pause (Esc)" onClick={() => session.pause()}>
-                <Pause fill="currentColor" />
-              </button>
-            )}
-          </div>
-          {mode === "racing" && !session.sim.solo && (
-            <div className="equipment absolute flex pointer-events-auto">
-              <button
-                aria-label={"Switch weapon, " + weapons[weapon]}
-                title="Switch weapon"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  session.input(C.Switch, true);
-                }}
-              >
-                <Weapon />
-                <b>{p.zh ? weaponNames[weapon] : weapons[weapon]}</b>
-                <kbd>{pad ? "Y" : keyName(session.config.bindings[7])}</kbd>
-              </button>
-              <button
-                aria-label={"Use pickup, " + items[item]}
-                title="Use pickup"
-                disabled={!item}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  session.input(C.Use, true);
-                }}
-              >
-                <Item />
-                <b>{p.zh ? itemNames[item] : items[item]}</b>
-                <kbd>{pad ? "X" : keyName(session.config.bindings[8])}</kbd>
-              </button>
-            </div>
           )}
-        </>
+          <button
+            aria-label={sound ? t("Mute sound", "静音") : t("Enable sound", "开启声音")}
+            title="Sound (M)"
+            aria-pressed={sound}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              session.toggleSound();
+            }}
+          >
+            {sound ? <Volume2 /> : <VolumeX />}
+          </button>
+          <button
+            aria-label={t("Controls", "操作指南")}
+            title={t("Controls (H)", "操作指南 (H)")}
+            onClick={() => session.controls()}
+          >
+            <Keyboard />
+          </button>
+          {mode === "ready" && (
+            <button
+              aria-label={t("Settings", "设置")}
+              title={t("Settings", "设置")}
+              onClick={() => session.navigate("settings")}
+            >
+              <Settings />
+            </button>
+          )}
+          {activeDriving && (
+            <button aria-label={t("Pause", "暂停")} title="Pause (Esc)" onClick={() => session.pause()}>
+              <Pause fill="currentColor" />
+            </button>
+          )}
+        </div>
       )}
-      {mode === "racing" && <TouchControls session={session} />}
+      {showGear && (
+        <div className="equipment absolute flex pointer-events-auto">
+          <button
+            aria-label={"Switch weapon, " + weapons[weapon]}
+            title="Switch weapon"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              session.input(C.Switch, true);
+            }}
+          >
+            <Weapon />
+            <b>{p.zh ? weaponNames[weapon] : weapons[weapon]}</b>
+            <kbd>{pad ? "Y" : keyName(session.config.bindings[7])}</kbd>
+          </button>
+          <button
+            aria-label={"Use pickup, " + items[item]}
+            title="Use pickup"
+            disabled={!item}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              session.input(C.Use, true);
+            }}
+          >
+            <Item />
+            <b>{p.zh ? itemNames[item] : items[item]}</b>
+            <kbd>{pad ? "X" : keyName(session.config.bindings[8])}</kbd>
+          </button>
+        </div>
+      )}
+      {activeDriving && !session.isLocalFinishedOnline && <TouchControls session={session} />}
     </div>
   );
 }

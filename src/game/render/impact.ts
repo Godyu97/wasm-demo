@@ -1,11 +1,11 @@
 import * as T from "three";
-import { Field as F, HEADER, STRIDE, RIDERS, Signal, type Simulation } from "../simulation";
+import { Field as F, HEADER, STRIDE, RIDERS, Signal, type RaceView } from "../simulation";
 import { radial, random } from "./geometry";
 import type { racer } from "./rider";
 import { uploadInstances } from "./uploads";
 
 // Side is the side of contact, not the direction of the resulting impulse.
-export function contact(sim: Simulation, i: number) {
+export function contact(sim: RaceView, i: number) {
   const base = HEADER + STRIDE * i;
   const flags = sim.now[base + F.Events];
   if (flags & (Signal.Crash | Signal.Wall | Signal.Hit)) {
@@ -162,7 +162,7 @@ export function particles() {
   }
 
   function emit(
-    sim: Simulation,
+    sim: RaceView,
     bike: ReturnType<typeof racer>,
     i: number,
     hit: Contact,
@@ -267,7 +267,7 @@ export function particles() {
         p.ground = at.position.y + 0.03;
         p.shade.setRGB(6.4 + rnd() * 2.2, 5.1 + rnd() * 1.4, 2.4 + rnd() * 1.6);
       }
-      if (bike.exhaust.visible && (!i || tier > 0)) {
+      if (bike.exhaust.visible && (i === sim.viewSlot || tier > 0)) {
         for (const nozzle of bike.exhaust.children) {
           nozzle.getWorldPosition(origin);
           const p = spawn(Kind.Gas, 0.054 + rnd() * 0.031, 0.004 + rnd() * 0.007);
@@ -280,7 +280,7 @@ export function particles() {
     }
     if (
       grounded &&
-      (slip > 0.41 || sim.now[base + F.Crash] || (!i && sim.now[base + F.Pitch] < -0.07))
+      (slip > 0.41 || sim.now[base + F.Crash] || (i === sim.viewSlot && sim.now[base + F.Pitch] < -0.07))
     ) {
       mistRate[i] += dt * (22 + tier * 9);
       while (mistRate[i] >= 1) {
@@ -300,7 +300,7 @@ export function particles() {
       wave = cursor = 0;
     },
     update(
-      sim: Simulation,
+      sim: RaceView,
       bikes: ReturnType<typeof racer>[],
       hits: Contact[],
       camera: T.Camera,
@@ -308,16 +308,18 @@ export function particles() {
       tier: number,
       touchdown: number,
     ) {
+      const view = sim.viewSlot;
       for (let i = 0; i < bikes.length; i++) {
         if (bikes[i].root.visible && (dt || hits[i]))
-          emit(sim, bikes[i], i, hits[i], dt, tier, i ? 0 : touchdown);
+          emit(sim, bikes[i], i, hits[i], dt, tier, i === view ? touchdown : 0);
       }
       wave = Math.max(0, wave - dt);
       ring.visible = wave > 0;
       ring.scale.setScalar(17 * (1 - wave / 0.48));
       ring.material.opacity = wave * 2;
       for (const mesh of batches) mesh.count = 0;
-      forward.set(0, 0, -sim.value(F.Speed)).applyQuaternion(bikes[0].root.quaternion);
+      const viewBike = bikes[view] ?? bikes[0];
+      forward.set(0, 0, -sim.value(F.Speed, view)).applyQuaternion(viewBike.root.quaternion);
       for (const p of pool) {
         if (p.ttl <= 0) continue;
         p.ttl -= dt;

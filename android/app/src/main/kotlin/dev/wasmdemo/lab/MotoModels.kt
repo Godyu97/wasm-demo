@@ -828,7 +828,7 @@ internal class BikeRig(
                 Matrix.translateM(fMat, 0, chassisMat, 0, d * 0.37f, 0.64f, 1.01f)
                 Matrix.rotateM(fMat, 0, d * 3.4f, 0f, 1f, 0f)
                 Matrix.rotateM(fMat, 0, 3.9f, 1f, 0f, 0f)
-                val len = (if (index == 0) 1.72f else 1.24f) + 0.14f * sin(time * 48f + d)
+                val len = (if (high) 1.72f else 1.24f) + 0.14f * sin(time * 48f + d)
                 Matrix.scaleM(fMat, 0, 1f, 1f, len)
                 onFlame(fMat, len)
             }

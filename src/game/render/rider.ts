@@ -1,5 +1,5 @@
 import * as T from "three";
-import { Field as F, HEADER, STRIDE, Signal, Simulation, colors } from "../simulation";
+import { Field as F, HEADER, STRIDE, Signal, type RaceView, colors } from "../simulation";
 import { Parts, Vec } from "./geometry";
 import { Finishes, jacket, motorcycle } from "./motorcycle";
 import { FLOW_FLAME_PALETTE, FLOW_TAIL_COLORS } from "./effects";
@@ -96,18 +96,25 @@ function limb(a: Vec, b: Vec, c: Vec, d: number, leg: boolean, color: string, ma
   return { joint, end };
 }
 
-export function racer(index: number, mat: Finishes, paint = colors[index], neon = colors[index]) {
-  const bike = motorcycle(index, mat, paint, neon);
+export function racer(
+  index: number,
+  mat: Finishes,
+  paint = colors[index],
+  neon = colors[index],
+  high = index === 0,
+  jacketPaint = paint,
+) {
+  const bike = motorcycle(index, mat, paint, neon, high);
   const { root, chassis } = bike;
   const body = new T.Group(),
     torso = new T.Group(),
-    head = helmet(paint, mat, index === 0);
+    head = helmet(paint, mat, high);
   const pelvis = new Parts().oval([0, 0.954, 0.249], [0.261, 0.147, 0.238], black);
   pelvis.rod([0, 1.006, 0.224], [0, 1.057, 0.212], 0.226, gray, 0.221);
   body.add(torso, pelvis.mesh(mat.leather));
   chassis.add(body);
   torso.position.set(0, 1.003, 0.205);
-  torso.add(jacket(index, mat, paint), head);
+  torso.add(jacket(index, mat, jacketPaint, high), head);
   head.position.set(0, 0.729, -0.05);
   type Limb = ReturnType<typeof limb> & { d: number };
   const arms: Limb[] = [],
@@ -146,7 +153,7 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
     heave = 0,
     heaveVel = 0,
     airPeak = 0;
-  function update(sim: Simulation, dt: number, time: number, launch = 0, touchdown = 0) {
+  function update(sim: RaceView, dt: number, time: number, launch = 0, touchdown = 0) {
     const s = sim.now;
     sim.pose(index, root.position, root.quaternion);
     const dist = sim.value(F.Distance, index);
@@ -205,7 +212,7 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
     bike.contact.rotation.x = -sim.value(F.Pitch, index);
     bike.contact.rotation.z = bank * groundBlend;
     bike.glow.scale.set((boost ? 1.1 : 0.87) + brakeGlow * 0.74, 0.28 + brakeGlow * 0.24, 1);
-    if (index === 0) {
+    if (high) {
       bike.glow.material.color.setRGB(
         1.3 + brakeGlow * 2.7,
         0.33 + brakeGlow * 0.12,
@@ -213,8 +220,8 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
       );
     }
     bike.flames.visible = boost > 0;
-    const flowTier = index === 0 ? Math.min(3, Math.max(0, sim.flowTier)) : 0;
-    if (index === 0) {
+    const flowTier = high ? Math.min(3, Math.max(0, sim.flowTier)) : 0;
+    if (high) {
       const pal = FLOW_FLAME_PALETTE[flowTier];
       bike.flameMat.uniforms.uOuter.value.set(pal.outer[0], pal.outer[1], pal.outer[2]);
       bike.flameMat.uniforms.uTip.value.set(pal.tip[0], pal.tip[1], pal.tip[2]);
@@ -223,7 +230,7 @@ export function racer(index: number, mat: Finishes, paint = colors[index], neon 
     if (boost)
       for (const jet of bike.flames.children) {
         jet.scale.z =
-          (index ? 1.24 : 1.72) + launch * 0.86 + 0.12 * Math.sin(time * 48 + jet.position.x);
+          (high ? 1.72 : 1.24) + launch * 0.86 + 0.12 * Math.sin(time * 48 + jet.position.x);
       }
     if (bike.heat) {
       const targetHeat = crash ? 0 : Math.min(1, Math.max(0, (speed - 36) / 44) * 0.55 + boost * 0.92);

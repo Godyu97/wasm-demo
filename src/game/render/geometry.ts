@@ -136,7 +136,14 @@ export function disposeTree(root: T.Object3D) {
 
 // Pack identical rigid parts across articulated riders. Keep their transforms
 // in the scene graph so weapon endpoints still follow the animated limbs.
-export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
+export function fleet(
+  scene: T.Scene,
+  roots: T.Group[],
+  paintColors: string[],
+  neonColors?: string[],
+  ledMat?: T.Material,
+) {
+  if (!roots.length) return () => {};
   const lights = new T.InstancedMesh(
     new T.PlaneGeometry(),
     new T.MeshBasicMaterial({
@@ -161,11 +168,13 @@ export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
     });
     return list;
   });
+  const base = new T.Color("#00aaff");
+  const isLedBatch: boolean[] = [];
   const batches = lists[0].map((source, j) => {
+    isLedBatch.push(!!ledMat && source.material === ledMat);
     const material = (source.material as T.Material).clone();
     const geo = source.geometry.clone();
     const rgb = geo.getAttribute("color");
-    const base = new T.Color(colors[1]);
     if (rgb) {
       const mask = new Float32Array(rgb.count);
       for (let k = 0; k < rgb.count; k++)
@@ -207,7 +216,8 @@ export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
     for (const list of lists) list[j].layers.disable(0);
     return batch;
   });
-  const tints = colors.slice(1).map((x) => new T.Color(x));
+  const paintTints = paintColors.map((x) => new T.Color(x));
+  const neonTints = (neonColors ?? paintColors).map((x) => new T.Color(x));
   return () => {
     lights.count = 0;
     roots.forEach((root, i) => {
@@ -220,10 +230,11 @@ export function fleet(scene: T.Scene, roots: T.Group[], colors: string[]) {
     batches.forEach((b, j) => {
       let n = 0;
       const slot = b.geometry.getAttribute("riderSlot");
+      const palette = isLedBatch[j] ? neonTints : paintTints;
       lists.forEach((list, i) => {
         const mesh = list[j];
         for (let node: T.Object3D | null = mesh; node; node = node.parent) if (!node.visible) return;
-        if (b.geometry.hasAttribute("paintMask")) b.setColorAt(n, tints[i]);
+        if (b.geometry.hasAttribute("paintMask")) b.setColorAt(n, palette[i]);
         slot?.setX(n, i);
         b.setMatrixAt(n++, mesh.matrixWorld);
       });

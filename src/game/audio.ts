@@ -1,4 +1,4 @@
-import { Field as F, HEADER, RIDERS, STRIDE, Signal, Simulation } from "./simulation";
+import { Field as F, HEADER, RIDERS, STRIDE, Signal, type RaceView } from "./simulation";
 
 export function drivetrain(speed: number) {
   const gear = Math.min(6, 1 + Math.floor(speed / 13.7));
@@ -761,16 +761,18 @@ export class Synth {
     }
   }
 
-  update(sim: Simulation) {
+  update(sim: RaceView) {
     if (this.disposed || !this.enabled) return;
     const s = sim.now,
       t = this.context.currentTime;
     const simTime = s[0];
+    const view = sim.viewSlot;
+    const viewBase = HEADER + view * STRIDE;
 
     // Reset race-scoped trackers cleanly on race restart / track change
     if (simTime < this.lastSimTime - 0.1 || this.lastSimTime < 0) {
       this.lastGear = 1;
-      this.lastV = sim.value(F.Speed);
+      this.lastV = sim.value(F.Speed, view);
       this.lastShiftAt = -1;
       this.shiftCutUntil = 0;
       this.nextCrackleAt = t;
@@ -782,17 +784,17 @@ export class Synth {
     }
     this.lastSimTime = simTime;
 
-    const v = sim.value(F.Speed);
+    const v = sim.value(F.Speed, view);
     const kmh = v * 3.6;
     const { gear, rpm } = drivetrain(v);
-    const boost = s[HEADER + F.Boost];
-    const flags = s[HEADER + F.Events];
-    const distance = s[HEADER + F.Distance];
-    const offset = s[HEADER + F.Offset];
-    const crashed = s[HEADER + F.Crash] > 0;
-    const airborne = s[HEADER + F.Y] - sim.road.sample(distance, 1);
+    const boost = s[viewBase + F.Boost];
+    const flags = s[viewBase + F.Events];
+    const distance = s[viewBase + F.Distance];
+    const offset = s[viewBase + F.Offset];
+    const crashed = s[viewBase + F.Crash] > 0;
+    const airborne = s[viewBase + F.Y] - sim.road.sample(distance, 1);
     const grounded = airborne < 0.12;
-    const lap = s[HEADER + F.Lap];
+    const lap = s[viewBase + F.Lap];
     const totalLaps = Math.max(1, s[3]);
     const finalLap = totalLaps > 1 ? lap >= totalLaps : distance / Math.max(1, sim.road.length) > 0.68;
 
@@ -880,7 +882,7 @@ export class Synth {
 
     // Wind, tire skid, and tactile curb rumble
     this.wind.gain.setTargetAtTime((v / 80) ** 2 * 0.27 + boost * 0.42, t, 0.1);
-    this.skid.gain.setTargetAtTime(grounded && !crashed ? sim.value(F.Slip) * 0.67 : 0, t, 0.046);
+    this.skid.gain.setTargetAtTime(grounded && !crashed ? sim.value(F.Slip, view) * 0.67 : 0, t, 0.046);
 
     const onCurb = !crashed && grounded && Math.abs(offset) > sim.road.width - 1.0 && v > 5;
     if (onCurb) {
@@ -902,7 +904,8 @@ export class Synth {
     let closestDist = Infinity;
     let whooshedThisFrame = false;
     if (!sim.solo) {
-      for (let i = 1; i < RIDERS; i++) {
+      for (let i = 0; i < RIDERS; i++) {
+        if (i === view || !sim.activeSlots[i]) continue;
         const base = HEADER + i * STRIDE;
         if (s[base + F.Crash] > 0) {
           this.rivalDelta[i] = Number.NaN;

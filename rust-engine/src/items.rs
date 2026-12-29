@@ -1,6 +1,53 @@
-use crate::{DT, N, Race, combat::*};
+use crate::{DT, N, Race, combat::*, track::Track};
 
 pub const BOXES: usize = 36;
+
+pub(crate) fn spawn_boxes(track: &Track) -> [Pickup; BOXES] {
+    let edge = (track.width - 1.75).max(3.5);
+    std::array::from_fn(|i| {
+        let row = i / 3;
+        let col = i % 3;
+        let s = 92. + row as f32 * track.length / (BOXES / 3) as f32;
+        let curve = track.at(s)[6];
+        let dir = if curve.abs() > 0.0015 {
+            curve.signum()
+        } else if row % 2 == 0 {
+            1.
+        } else {
+            -1.
+        };
+        let x = match col {
+            0 => -dir * edge * 0.78,
+            1 => (curve * 120.).clamp(-0.9, 0.9),
+            _ => dir * edge * 0.74,
+        };
+        let kind = match col {
+            1 => 1 + ((i + i / 6 + 3) % 4) as u8,
+            0 => {
+                if row % 2 == 0 {
+                    1
+                } else {
+                    3
+                }
+            }
+            _ => {
+                if row % 3 == 0 {
+                    3
+                } else if row % 3 == 1 {
+                    1
+                } else {
+                    2
+                }
+            }
+        };
+        Pickup {
+            s,
+            x,
+            kind,
+            wait: 0.,
+        }
+    })
+}
 #[derive(Clone, Copy, Default)]
 pub struct Pickup {
     pub s: f32,

@@ -100,6 +100,19 @@ internal class HudState {
     var history by mutableStateOf(floatArrayOf())
     var deltaMs by mutableStateOf<Int?>(null)
     var firstFrame by mutableStateOf(false)
+    var online by mutableStateOf(false)
+    var pingMs by mutableIntStateOf(0)
+    var graceLeft by mutableFloatStateOf(0f)
+    var localFinished by mutableStateOf(false)
+    var spectatingName by mutableStateOf("")
+    var gapAheadM by mutableIntStateOf(-1)
+    var gapBehindM by mutableIntStateOf(-1)
+    var activeMask by mutableIntStateOf(0xFF)
+    var activeCount by mutableIntStateOf(8)
+    var dotColors by mutableStateOf<IntArray?>(null)
+    var localSlot by mutableIntStateOf(0)
+    var viewSlot by mutableIntStateOf(0)
+    var combatEnabled by mutableStateOf(true)
     var audioHud by mutableStateOf(Hud())
     private var lastAudioSpeed = -10
     private var lastAudioSlip = -1f
@@ -145,6 +158,19 @@ internal class HudState {
         tags = emptyList()
         history = floatArrayOf()
         deltaMs = null
+        online = false
+        pingMs = 0
+        graceLeft = 0f
+        localFinished = false
+        spectatingName = ""
+        gapAheadM = -1
+        gapBehindM = -1
+        activeMask = 0xFF
+        activeCount = 8
+        dotColors = null
+        localSlot = 0
+        viewSlot = 0
+        combatEnabled = true
         audioHud = Hud()
         lastAudioSpeed = -10
         lastAudioSlip = -1f
@@ -191,6 +217,19 @@ internal class HudState {
         if (tags.isNotEmpty() || h.tags.isNotEmpty()) tags = h.tags
         if (h.history.isNotEmpty()) history = h.history
         if (deltaMs != h.deltaMs) deltaMs = h.deltaMs
+        if (online != h.online) online = h.online
+        if (pingMs != h.pingMs) pingMs = h.pingMs
+        if (abs(graceLeft - h.graceLeft) >= 0.05f || h.graceLeft == 0f) graceLeft = h.graceLeft
+        if (localFinished != h.localFinished) localFinished = h.localFinished
+        if (spectatingName != h.spectatingName) spectatingName = h.spectatingName
+        if (gapAheadM != h.gapAheadM) gapAheadM = h.gapAheadM
+        if (gapBehindM != h.gapBehindM) gapBehindM = h.gapBehindM
+        if (activeMask != h.activeMask) activeMask = h.activeMask
+        if (activeCount != h.activeCount) activeCount = h.activeCount
+        if (h.dotColors != null) dotColors = h.dotColors
+        if (localSlot != h.localSlot) localSlot = h.localSlot
+        if (viewSlot != h.viewSlot) viewSlot = h.viewSlot
+        if (combatEnabled != h.combatEnabled) combatEnabled = h.combatEnabled
 
         val audioChanged = h.events != 0 || h.tone != 0 || h.ended != lastAudioEnded ||
             h.boost != lastAudioBoost || abs(h.speed - lastAudioSpeed) >= 2 ||
@@ -324,16 +363,28 @@ private class DynamicScaler(
 }
 
 @Composable
-fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Unit = {}) {
+fun GameScreen(
+    mode: Experiment,
+    sound: Boolean,
+    tilt: Boolean,
+    onBack: () -> Unit = {},
+    initialRoomKey: String? = null,
+    onConsumeRoomKey: () -> Unit = {},
+) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val view = LocalView.current
     val moto = mode == Experiment.MOTO
     val session = if (moto) viewModel<RaceSession>() else null
+    LaunchedEffect(session) { session?.online?.bind(context) }
+    val onlineState by (session?.online?.state?.collectAsState() ?: remember { mutableStateOf(OnlineUiState()) })
     val round = session?.round
-    val plan = round?.plan
+    val onlineRound = session?.onlineRound
+    val plan = round?.plan ?: onlineRound?.plan
+    val isOnlineRace = moto && onlineRound != null
     val hudState = remember { HudState() }
     var paused by remember { mutableStateOf(true) }
+    var onlineMenuOpen by remember { mutableStateOf(false) }
     var started by remember { mutableStateOf(plan != null) }
     var generation by remember { mutableIntStateOf(session?.generation ?: 0) }
     val store = remember { MotoStore(context.getSharedPreferences("motorush.v1", 0)) }
@@ -371,8 +422,8 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             view.post {
                 if (disposed.get() || !view.isAttachedToWindow || (!status.failed && status.generation != generation)) return@post
                 hudState.apply(status)
-                if (status.ended && session?.round?.plan?.replay != true) paused = true
-                if (feedback && !paused) {
+                if (status.ended && !status.online && session?.round?.plan?.replay != true) paused = true
+                if (feedback && (!paused || status.online)) {
                     view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 }
             }
@@ -396,6 +447,61 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
         renderer.qualityTier = cfg.quality
         scalerHolder[0]?.setQuality(cfg.quality)
     }
+    LaunchedEffect(onlineMenuOpen) {
+        renderer.onlineMenuOpen = onlineMenuOpen
+    }
+    DisposableEffect(session, surface) {
+        session?.online?.setHooks(
+            onRaceLoading = { loading ->
+                view.post {
+                    if (disposed.get() || !view.isAttachedToWindow) return@post
+                    hudState.reset()
+                    onlineMenuOpen = false
+                    generation = renderer.startOnline(loading, cfg)
+                    started = true
+                    paused = false
+                    surface.requestRender()
+                }
+            },
+            onRaceEnded = {
+                view.post {
+                    if (disposed.get() || !view.isAttachedToWindow) return@post
+                    val phase = session.online.state.value.phase
+                    if (phase == RoomPhase.LOBBY || phase == RoomPhase.CLOSED) {
+                        onlineMenuOpen = false
+                        generation = renderer.clearOnline()
+                        hudState.reset()
+                        started = false
+                        paused = true
+                        surface.requestRender()
+                    }
+                }
+            },
+        )
+        onDispose {
+            session?.online?.setHooks(null, null)
+        }
+    }
+    LaunchedEffect(onlineState.phase) {
+        if (!moto) return@LaunchedEffect
+        when (onlineState.phase) {
+            RoomPhase.RESULTS -> {
+                onlineMenuOpen = false
+                renderer.clearInput()
+            }
+            RoomPhase.LOBBY, RoomPhase.CLOSED -> {
+                if (session?.onlineRound != null) {
+                    onlineMenuOpen = false
+                    generation = renderer.clearOnline()
+                    hudState.reset()
+                    started = false
+                    paused = true
+                    surface.requestRender()
+                }
+            }
+            else -> Unit
+        }
+    }
     DisposableEffect(surface) {
         onDispose {
             disposed.set(true)
@@ -416,7 +522,7 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             appResumed = false
             surfaceResumed.set(false)
             renderer.paused = true
-            paused = true
+            if (!isOnlineRace) paused = true
             renderer.clearInput()
             // Once onPause returns the GL thread can no longer delete the old
             // scene. Queue deletion before detaching on a configuration change.
@@ -429,16 +535,16 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
     }
     val preview = moto && plan == null
     val raceEnded by remember { derivedStateOf { hudState.ended } }
-    val podiumOrbit = plan != null && !plan.replay && raceEnded
-    val keepAnimating = appResumed && (preview || podiumOrbit || (!paused && !replayPaused))
-    LaunchedEffect(paused, replayPaused, generation, preview, podiumOrbit, appResumed) {
+    val podiumOrbit = plan != null && !plan.replay && !isOnlineRace && raceEnded
+    val keepAnimating = appResumed && (preview || podiumOrbit || isOnlineRace || (!paused && !replayPaused))
+    LaunchedEffect(paused, replayPaused, generation, preview, podiumOrbit, isOnlineRace, appResumed) {
         renderer.paused = !keepAnimating
         if (!keepAnimating) renderer.clearInput()
         surface.keepScreenOn = keepAnimating && !preview
         surface.renderMode = if (keepAnimating) GLSurfaceView.RENDERMODE_CONTINUOUSLY else GLSurfaceView.RENDERMODE_WHEN_DIRTY
         surface.requestRender()
     }
-    if (mode == Experiment.MOTO && tilt && !paused && plan?.replay != true) {
+    if (mode == Experiment.MOTO && tilt && (!paused || isOnlineRace) && !onlineMenuOpen && plan?.replay != true) {
         DisposableEffect(context) {
             val sensors = context.getSystemService(SensorManager::class.java)
             val listener = object : SensorEventListener {
@@ -467,10 +573,16 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
         surface.requestRender()
     }
 
-    GameAudioHost(!paused && audio && plan?.replay != true, moto, hudState, cfg.engineVol, cfg.musicVol, cfg.sfxVol)
-    BackHandler(enabled = !paused && !preview) { paused = true }
+    GameAudioHost((!paused || isOnlineRace) && audio && plan?.replay != true && onlineState.phase != RoomPhase.RESULTS, moto, hudState, cfg.engineVol, cfg.musicVol, cfg.sfxVol)
+    BackHandler(enabled = (!paused || isOnlineRace) && !preview) {
+        if (isOnlineRace) {
+            if (onlineState.phase != RoomPhase.RESULTS) onlineMenuOpen = !onlineMenuOpen
+        } else {
+            paused = true
+        }
+    }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(paused) { if (!paused) focus.requestFocus() }
+    LaunchedEffect(paused, isOnlineRace, onlineMenuOpen) { if ((!paused || isOnlineRace) && !onlineMenuOpen) focus.requestFocus() }
 
     val failed by remember { derivedStateOf { hudState.failed } }
     Box(
@@ -478,10 +590,12 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             val key = it.nativeKeyEvent
             val down = key.action == KeyEvent.ACTION_DOWN
             if (key.keyCode == KeyEvent.KEYCODE_P || key.keyCode == KeyEvent.KEYCODE_BUTTON_START) {
-                if (down && key.repeatCount == 0 && started && !hudState.ended) paused = !paused
+                if (down && key.repeatCount == 0 && started && !hudState.ended) {
+                    if (isOnlineRace) onlineMenuOpen = !onlineMenuOpen else paused = !paused
+                }
                 return@onPreviewKeyEvent true
             }
-            if (paused || plan?.replay == true) return@onPreviewKeyEvent false
+            if ((paused && !isOnlineRace) || onlineMenuOpen || plan?.replay == true) return@onPreviewKeyEvent false
             val bit = gameKey(mode, key.keyCode)
             if (bit == 0) return@onPreviewKeyEvent false
             if (!down || key.repeatCount == 0) renderer.input(bit, down)
@@ -510,7 +624,7 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                 Text(hudState.text, color = Color.White, fontWeight = FontWeight.Bold)
                 Button(onBack) { Text("返回") }
             }
-        } else if (paused && moto) {
+        } else if (paused && moto && !isOnlineRace) {
             MotoMenu(
                 store = store, cfg = cfg, plan = plan, hud = hudState.toMenuHud(), onBack = onBack,
                 onModeFlags = { showTracks, detail ->
@@ -528,6 +642,10 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                 start = { reset(it) },
                 resume = { paused = false },
                 home = { reset(null) },
+                onlineController = session?.online,
+                onlineState = onlineState,
+                initialRoomKey = initialRoomKey,
+                onConsumeRoomKey = onConsumeRoomKey,
             )
         } else if (paused) {
             // Arena / Physics paused overlay
@@ -599,7 +717,16 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                         density = populations[(populations.indexOf(density) + 1) % populations.size]
                         renderer.density = density
                     }
-                    moto -> MotoTopHud(hudState, plan!!, cfg.showFps, audio, onBack = { paused = true }, onAudio = { audio = !audio }, onPause = { paused = true })
+                    moto -> MotoTopHud(
+                        state = hudState,
+                        plan = plan!!,
+                        showFps = cfg.showFps,
+                        audio = audio,
+                        zh = onlineState.zh,
+                        onBack = { if (isOnlineRace) onlineMenuOpen = true else paused = true },
+                        onAudio = { audio = !audio },
+                        onPause = { if (isOnlineRace) onlineMenuOpen = true else paused = true },
+                    )
                     else -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         FloatingPill("‹ 返回", onClick = onBack)
                         Spacer(Modifier.width(10.dp))
@@ -615,6 +742,14 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
             }
             if (moto) {
                 MotoCenterCues(hudState)
+                if (isOnlineRace && hudState.graceLeft > 0f && onlineState.phase != RoomPhase.RESULTS) {
+                    FinishGraceBanner(
+                        graceLeft = hudState.graceLeft,
+                        leaderName = onlineState.graceLeaderNickname,
+                        zh = onlineState.zh,
+                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp),
+                    )
+                }
             }
 
             // Bottom controls & Moto tachometer dial
@@ -640,25 +775,78 @@ fun GameScreen(mode: Experiment, sound: Boolean, tilt: Boolean, onBack: () -> Un
                             orbit = replayOrbit,
                             onSeek = { renderer.seek(it); surface.requestRender() },
                             onTogglePlay = { replayPaused = !replayPaused },
-                            onSpeed = { playback = it; round.playback = it },
-                            onOrbit = { replayOrbit = !replayOrbit; round.replayOrbit = replayOrbit; surface.requestRender() },
+                            onSpeed = { playback = it; round!!.playback = it },
+                            onOrbit = { replayOrbit = !replayOrbit; round!!.replayOrbit = replayOrbit; surface.requestRender() },
                             onExit = { reset(null) },
                         )
+                    } else if (isOnlineRace && hudState.localFinished) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            SpectateControlBar(
+                                spectatingName = hudState.spectatingName,
+                                zh = onlineState.zh,
+                                onPrev = { session.onlineRound?.cycleSpectate(-1) },
+                                onNext = { session.onlineRound?.cycleSpectate(1) },
+                            )
+                        }
                     } else {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val hideCombat = plan?.solo == true || (hudState.online && !hudState.combatEnabled)
                             val gauge = when {
                                 maxWidth >= 620.dp -> Modifier.align(Alignment.BottomEnd).padding(end = 280.dp, bottom = 6.dp)
                                 maxWidth >= 480.dp -> Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
-                                else -> Modifier.align(Alignment.BottomEnd).padding(bottom = if (plan?.solo == true) 78.dp else 128.dp)
+                                else -> Modifier.align(Alignment.BottomEnd).padding(bottom = if (hideCombat) 78.dp else 128.dp)
                             }
                             DriftChargeOverlay(
                                 state = hudState,
                                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (maxWidth >= 480.dp) 86.dp else 72.dp),
                             )
                             TachometerOverlay(hudState, gauge)
-                            MotoPadsHost(cfg, plan?.solo == true, hudState, renderer,
+                            MotoPadsHost(cfg, hideCombat, hudState, renderer,
                                 Modifier.align(Alignment.BottomCenter).alpha(touchAlpha))
                         }
+                    }
+                }
+            }
+
+            if (isOnlineRace) {
+                when {
+                    onlineState.phase == RoomPhase.LOADING -> {
+                        OnlineLoadingOverlay(onlineState, Modifier.matchParentSize())
+                    }
+                    onlineState.phase == RoomPhase.RESULTS && onlineState.raceFinished != null -> {
+                        OnlineResultsOverlay(
+                            ui = onlineState,
+                            finished = onlineState.raceFinished!!,
+                            onReturnLobby = { session.online.returnLobby() },
+                            onLeaveRoom = {
+                                session.online.leaveRoom()
+                                onlineMenuOpen = false
+                                generation = renderer.clearOnline()
+                                hudState.reset()
+                                started = false
+                                paused = true
+                                surface.requestRender()
+                            },
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
+                    onlineMenuOpen -> {
+                        OnlinePauseOverlay(
+                            ui = onlineState,
+                            audio = audio,
+                            onToggleAudio = { audio = !audio },
+                            onResume = { onlineMenuOpen = false },
+                            onLeave = {
+                                session.online.leaveRoom()
+                                onlineMenuOpen = false
+                                generation = renderer.clearOnline()
+                                hudState.reset()
+                                started = false
+                                paused = true
+                                surface.requestRender()
+                            },
+                            modifier = Modifier.matchParentSize(),
+                        )
                     }
                 }
             }
@@ -748,18 +936,46 @@ internal fun tagOrigin(fraction: Float, extent: Int, size: Int, before: Int, aft
 private fun RivalTagsOverlay(state: HudState) {
     if (state.tags.isEmpty()) return
     val tags = state.tags.sortedBy { it.gapM }
+    val isOnline = state.online
     Layout(
         modifier = Modifier.fillMaxSize(),
         content = {
             for (tag in tags) {
-                Row(
-                    Modifier.background(panel.copy(0.62f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                val borderCol = when {
+                    tag.isNemesis -> coral
+                    tag.striking -> yellow
+                    else -> Color.White.copy(0.22f)
+                }
+                Column(
+                    Modifier.background(panel.copy(0.72f), RoundedCornerShape(5.dp))
+                        .then(if (isOnline || tag.isNemesis || tag.striking) Modifier.border(1.dp, borderCol, RoundedCornerShape(5.dp)) else Modifier)
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    Box(Modifier.size(5.dp).background(Color(tag.color or 0xFF000000.toInt()), CircleShape))
-                    Text("${tag.name} ${tag.gapM}m", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Box(Modifier.size(5.dp).background(Color(tag.color or 0xFF000000.toInt()), CircleShape))
+                        if (tag.isNemesis) Text("☠", color = coral, fontSize = 9.sp)
+                        if (tag.striking) Text("⚡", color = yellow, fontSize = 9.sp)
+                        Text(
+                            "${tag.name} ${tag.gapM}m",
+                            color = if (tag.isNemesis) coral else Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                    if (isOnline) {
+                        Box(Modifier.width(54.dp).height(2.5.dp).background(Color.White.copy(0.22f), CircleShape)) {
+                            Box(
+                                Modifier.fillMaxHeight()
+                                    .fillMaxWidth((tag.hp / 100f).coerceIn(0f, 1f))
+                                    .background(if (tag.hp < 30f) coral else Color(0xFF42FFAA), CircleShape)
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -973,10 +1189,19 @@ private fun ArenaTopHud(state: HudState, density: Int, audio: Boolean, onBack: (
 }
 
 @Composable
-private fun MotoTopHud(state: HudState, plan: RacePlan, showFps: Boolean, audio: Boolean, onBack: () -> Unit, onAudio: () -> Unit, onPause: () -> Unit) {
+private fun MotoTopHud(
+    state: HudState,
+    plan: RacePlan,
+    showFps: Boolean,
+    audio: Boolean,
+    zh: Boolean = true,
+    onBack: () -> Unit,
+    onAudio: () -> Unit,
+    onPause: () -> Unit,
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            MotoHeaderStats(state, plan, onBack)
+            MotoHeaderStats(state, plan, zh, onBack)
             if (!plan.replay) {
                 MotoVitalBars(state)
             }
@@ -985,9 +1210,14 @@ private fun MotoTopHud(state: HudState, plan: RacePlan, showFps: Boolean, audio:
             if (showFps) MotoPerfBadge(state)
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (state.online) PingBadge(state.pingMs, compact = true)
                 FloatingPill(if (audio) "音" else "静", cyan, large = true, onClick = onAudio)
-                FloatingPill("暂停", large = true, onClick = onPause)
+                FloatingPill(
+                    if (state.online) (if (zh) "菜单" else "Menu") else "暂停",
+                    large = true,
+                    onClick = onPause,
+                )
             }
             TrackMapOverlay(state)
         }
@@ -995,7 +1225,7 @@ private fun MotoTopHud(state: HudState, plan: RacePlan, showFps: Boolean, audio:
 }
 
 @Composable
-private fun MotoHeaderStats(state: HudState, plan: RacePlan, onBack: () -> Unit) {
+private fun MotoHeaderStats(state: HudState, plan: RacePlan, zh: Boolean, onBack: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FloatingPill("‹", large = true, onClick = onBack)
         if (plan.replay) {
@@ -1003,8 +1233,29 @@ private fun MotoHeaderStats(state: HudState, plan: RacePlan, onBack: () -> Unit)
         } else if (plan.solo) {
             Text("计时挑战", color = yellow, fontWeight = FontWeight.Black, fontSize = 15.sp, fontStyle = FontStyle.Italic)
         } else {
-            Text("P${state.position}/8", color = yellow, fontWeight = FontWeight.Black, fontSize = 19.sp, fontStyle = FontStyle.Italic)
-            Text("第 ${state.lap}/${state.laps} 圈", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            val total = if (state.online) state.activeCount else 8
+            Text("P${state.position}/$total", color = yellow, fontWeight = FontWeight.Black, fontSize = 19.sp, fontStyle = FontStyle.Italic)
+            Text(
+                if (state.online && !zh) "L${state.lap}/${state.laps}" else "第 ${state.lap}/${state.laps} 圈",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+            )
+            if (state.online && (state.gapAheadM >= 0 || state.gapBehindM >= 0)) {
+                val gapText = buildString {
+                    if (state.gapAheadM >= 0) append("▲${state.gapAheadM}m")
+                    if (state.gapAheadM >= 0 && state.gapBehindM >= 0) append(" ")
+                    if (state.gapBehindM >= 0) append("▼${state.gapBehindM}m")
+                }
+                Text(
+                    gapText,
+                    Modifier.background(panel.copy(0.68f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    color = cyan,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
         }
         Text(raceTime(state.timer), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
     }
@@ -1082,7 +1333,14 @@ private fun MotoPerfBadge(state: HudState) {
 private fun TrackMapOverlay(state: HudState) {
     val road = state.road ?: return
     val dots = state.dots ?: return
-    TrackMap(road, dots, state.ghostDist)
+    TrackMap(
+        road = road,
+        dots = dots,
+        ghostDist = state.ghostDist,
+        dotColors = if (state.online) state.dotColors else null,
+        activeMask = if (state.online) state.activeMask else 0xFF,
+        highlightSlot = if (state.online) state.viewSlot else 0,
+    )
 }
 
 @Composable
@@ -1172,7 +1430,14 @@ private fun Meter(value: Float, color: Color, modifier: Modifier) {
 }
 
 @Composable
-private fun TrackMap(road: Road, dots: FloatArray, ghostDist: Float) {
+private fun TrackMap(
+    road: Road,
+    dots: FloatArray,
+    ghostDist: Float,
+    dotColors: IntArray? = null,
+    activeMask: Int = 0xFF,
+    highlightSlot: Int = 0,
+) {
     val map = remember(road) {
         val n = road.count
         val xs = FloatArray(n) { road.table[it * 7] }
@@ -1196,8 +1461,18 @@ private fun TrackMap(road: Road, dots: FloatArray, ghostDist: Float) {
             drawCircle(cyan, 4.dp.toPx(), map[gi] * size.width)
         }
         for (i in dots.indices.reversed()) {
+            if (dots.size > 1 && ((activeMask ushr i) and 1) == 0) continue
+            if (i == highlightSlot) continue
             val idx = ((road.wrap(dots[i]) / road.step).toInt()) % map.size
-            drawCircle(if (i == 0) yellow else Color(0xFFFF4268), if (i == 0) 4.2.dp.toPx() else 2.2.dp.toPx(), map[idx] * size.width)
+            val col = dotColors?.getOrNull(i)?.let { Color(it or 0xFF000000.toInt()) } ?: Color(0xFFFF4268)
+            drawCircle(col, 2.6.dp.toPx(), map[idx] * size.width)
+        }
+        if (highlightSlot in dots.indices && (dots.size == 1 || ((activeMask ushr highlightSlot) and 1) != 0)) {
+            val idx = ((road.wrap(dots[highlightSlot]) / road.step).toInt()) % map.size
+            val centerPt = map[idx] * size.width
+            val col = dotColors?.getOrNull(highlightSlot)?.let { Color(it or 0xFF000000.toInt()) } ?: yellow
+            drawCircle(Color.White, 4.8.dp.toPx(), centerPt)
+            drawCircle(col, 3.6.dp.toPx(), centerPt)
         }
     }
 }

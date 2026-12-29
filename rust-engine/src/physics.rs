@@ -99,6 +99,74 @@ impl Bike {
         bike.sync_gear();
         bike
     }
+
+    pub fn grid_slot(grid_pos: usize, slot: usize, tune: u8, weapon: u8) -> Self {
+        let pos = grid_pos.min(7);
+        let x = if pos.is_multiple_of(2) { -1.6 } else { 1.6 };
+        let s = (7 - pos) as f32 * 1.5;
+        let mut bike = Self {
+            tune: tune.min(2),
+            x,
+            s,
+            speed: 0.,
+            hp: 100.,
+            stamina: 100.,
+            nitro: 100.,
+            ai_wait: 1.4 + slot as f32 * 0.14,
+            weapon: weapon as usize % MOVES.len(),
+            last_attacker: -1,
+            ..Default::default()
+        };
+        bike.sync_gear();
+        bike
+    }
+
+    pub fn empty() -> Self {
+        Self {
+            last_attacker: -1,
+            ..Default::default()
+        }
+    }
+
+    pub fn coast_after_finish(&mut self, track: &Track, time: f32) {
+        self.attack_side = 0.;
+        self.attack_time = 0.;
+        self.connected = false;
+        self.emp_timer = 0.;
+        self.turbo = 0.;
+        self.boosting = false;
+        self.slide = 0.;
+        self.stun = 0.;
+        self.crash = 0.;
+        self.hp = self.hp.max(1.);
+        self.shield = self.shield.max(0.5);
+        if self.speed <= 0.15 && self.height <= 0. {
+            self.speed = 0.;
+            self.vx = 0.;
+            self.lean *= 0.85;
+            self.yaw *= 0.85;
+            self.steer = 0.;
+            self.drifting = false;
+            self.events = 0;
+            return;
+        }
+        let curve = track.at(self.s + 18.)[6];
+        let steer = (-self.x * 0.35 - self.vx * 0.12 + curve * self.speed * self.speed * 0.012)
+            .clamp(-0.7, 0.7);
+        let brake = if self.speed > 12. { 0.22 } else { 0.45 };
+        self.integrate(
+            track,
+            Input {
+                gas: 0.,
+                brake,
+                steer,
+                boost: false,
+            },
+            time,
+        );
+        self.events = 0;
+    }
+
     pub fn integrate(&mut self, track: &Track, input: Input, time: f32) {
         let dt = DT;
         if self.gear == 0 {

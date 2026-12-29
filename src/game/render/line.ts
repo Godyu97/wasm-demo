@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { Session } from "../session";
-import { Field as F, HEADER, Signal, type Simulation } from "../simulation";
+import { Field as F, HEADER, STRIDE, Signal, type RaceView } from "../simulation";
 import { reference } from "../progress";
 import { Parts, Triangles } from "./geometry";
 import { uploadInstances } from "./uploads";
@@ -49,7 +49,7 @@ function gateStripGeometry() {
 
 // A single mesh follows the elevation, banking and curvature of the road. Distance is
 // stored in the UVs so the shader can look ahead across the lap seam.
-export function racingLine(sim: Simulation) {
+export function racingLine(sim: RaceView) {
   const { road, gates, trackId } = sim;
   const group = new T.Group(),
     track = new Triangles();
@@ -183,10 +183,11 @@ export function racingLine(sim: Simulation) {
         if (start + span <= road.count) guide.geometry.setDrawRange(start * 6, span * 6);
         else guide.geometry.setDrawRange(0, road.count * 6);
       }
+      const view = sim.viewSlot;
       originM.value = distance;
-      velocity.value = sim.value(F.Speed);
-      const hitGate = !!(sim.now[HEADER + F.Events] & Signal.Gate);
-      const playerX = sim.value(F.Offset);
+      velocity.value = sim.value(F.Speed, view);
+      const hitGate = !!(sim.now[HEADER + view * STRIDE + F.Events] & Signal.Gate);
+      const playerX = sim.value(F.Offset, view);
       let count = 0;
       for (let i = 0; i < gates.length; i++) {
         const g = gates[i];

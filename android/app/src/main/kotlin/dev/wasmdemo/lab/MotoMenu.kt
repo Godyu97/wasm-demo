@@ -39,7 +39,7 @@ internal val panel = Color(0xEA0C1020)
 internal val card = Color(0xFF1A2036)
 private val muted = Color(0xFFB5BCD6)
 
-private enum class MenuTab { HOME, TRACKS, GARAGE, CUP, SETTINGS, GUIDE }
+private enum class MenuTab { HOME, TRACKS, GARAGE, CUP, ONLINE, SETTINGS, GUIDE }
 
 @Composable
 internal fun Choices(items: List<String>, selected: Int, change: (Int) -> Unit) {
@@ -288,8 +288,16 @@ internal fun BoxScope.MotoMenu(
     start: (RacePlan) -> Unit,
     resume: () -> Unit,
     home: () -> Unit,
+    onlineController: OnlineRoomController? = null,
+    onlineState: OnlineUiState = OnlineUiState(),
+    initialRoomKey: String? = null,
+    onConsumeRoomKey: () -> Unit = {},
 ) {
-    var tab by remember { mutableStateOf(MenuTab.HOME) }
+    var tab by remember {
+        mutableStateOf(
+            if (onlineState.inRoom || !initialRoomKey.isNullOrEmpty()) MenuTab.ONLINE else MenuTab.HOME
+        )
+    }
     var trackEvent by remember { mutableStateOf(Event.QUICK) }
     var cupEvent by remember { mutableStateOf(Event.CUP) }
     var confirmResetCup by remember { mutableStateOf(false) }
@@ -298,6 +306,11 @@ internal fun BoxScope.MotoMenu(
     val worldTour = store.worldTour
     val activeCup = if (plan != null) store.cupFor(plan.event) else if (cupEvent == Event.WORLD_TOUR) worldTour else neonCup
     val effectiveTab = if (plan != null) MenuTab.HOME else tab
+    LaunchedEffect(onlineState.inRoom, initialRoomKey) {
+        if (plan == null && (onlineState.inRoom || !initialRoomKey.isNullOrEmpty())) {
+            tab = MenuTab.ONLINE
+        }
+    }
     LaunchedEffect(effectiveTab, plan) {
         onModeFlags(plan == null && effectiveTab == MenuTab.TRACKS, plan == null && effectiveTab == MenuTab.GARAGE)
         if (plan == null) pauseSettings = false
@@ -306,6 +319,7 @@ internal fun BoxScope.MotoMenu(
         when {
             plan != null && pauseSettings -> pauseSettings = false
             plan != null -> home()
+            tab == MenuTab.ONLINE && onlineState.inRoom -> Unit
             tab != MenuTab.HOME -> { tab = MenuTab.HOME; confirmResetCup = false }
             else -> onBack()
         }
@@ -323,7 +337,11 @@ internal fun BoxScope.MotoMenu(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FloatingPill("‹ 返回", large = true) {
-                if (tab != MenuTab.HOME) { tab = MenuTab.HOME; confirmResetCup = false } else onBack()
+                when {
+                    tab == MenuTab.ONLINE && onlineState.inRoom -> onlineController?.leaveRoom()
+                    tab != MenuTab.HOME -> { tab = MenuTab.HOME; confirmResetCup = false }
+                    else -> onBack()
+                }
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -334,6 +352,7 @@ internal fun BoxScope.MotoMenu(
                         MenuTab.GARAGE -> "BAY MR-07  ·  拖动车身旋转"
                         MenuTab.TRACKS -> "3D 全息赛道预览"
                         MenuTab.CUP -> if (cupEvent == Event.WORLD_TOUR) "WORLD TOUR GRAND PRIX" else "NEON CUP GRAND PRIX"
+                        MenuTab.ONLINE -> if (onlineState.inRoom) "ONLINE LOBBY  ·  ${onlineState.roomKey}" else "ONLINE ROOM  ·  2–8P LAN"
                         MenuTab.SETTINGS -> "画质、音量与触控设置"
                         MenuTab.GUIDE -> "操作指南与快捷键"
                         MenuTab.HOME -> "NEON OVERDRIVE  /  ${store.wins} 胜$badge"
@@ -357,7 +376,8 @@ internal fun BoxScope.MotoMenu(
         } else {
             maxHeight * when {
                 plan != null -> 0.82f
-                tab == MenuTab.HOME -> 0.48f
+                tab == MenuTab.ONLINE -> 0.78f
+                tab == MenuTab.HOME -> 0.54f
                 tab == MenuTab.TRACKS -> 0.60f
                 else -> 0.68f
             }
@@ -442,6 +462,20 @@ internal fun BoxScope.MotoMenu(
                                     }
                                     Box(Modifier.weight(1f)) {
                                         Action("车库 · ${setups[cfg.tune]}", primary = false) { tab = MenuTab.GARAGE }
+                                    }
+                                }
+                                if (onlineController != null) {
+                                    Button(
+                                        onClick = { tab = MenuTab.ONLINE },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                        shape = RoundedCornerShape(13.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = cyan, contentColor = panel),
+                                    ) {
+                                        Text(
+                                            if (onlineState.zh) "在线对战 · Online Room (2–8P)" else "Online Room · 在线对战 (2–8P)",
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 14.sp,
+                                        )
                                     }
                                 }
                                 Box(
@@ -572,6 +606,27 @@ internal fun BoxScope.MotoMenu(
                                             if (isWorld) store.resetWorldTour() else store.resetCup()
                                             confirmResetCup = false
                                         }
+                                    }
+                                }
+                            }
+                            MenuTab.ONLINE -> {
+                                if (onlineController != null) {
+                                    if (onlineState.inRoom) {
+                                        OnlineLobbyContent(
+                                            ui = onlineState,
+                                            cfg = cfg,
+                                            store = store,
+                                            controller = onlineController,
+                                            updateSetup = update,
+                                        )
+                                    } else {
+                                        OnlineEntryContent(
+                                            ui = onlineState,
+                                            cfg = cfg,
+                                            controller = onlineController,
+                                            prefillRoomKey = initialRoomKey,
+                                            onPrefillConsumed = onConsumeRoomKey,
+                                        )
                                     }
                                 }
                             }

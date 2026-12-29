@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { Artwork } from "./art";
-import { Road, Simulation, Field, HEADER, STRIDE, RIDERS } from "../simulation";
+import { Road, type RaceView, Field, HEADER, STRIDE, RIDERS } from "../simulation";
 import { Parts, TAU, Triangles, random, texture } from "./geometry";
 import { skylineTower, sponsorBoard, flightRing, orbitalSpire } from "./architecture";
 import { fallingPetals, landmarks } from "./landmarks";
@@ -482,7 +482,7 @@ export function coast(road: Road, id: number, art: Artwork) {
     root,
     gantry,
     dispose() {},
-    update(s: number, tier: number, time: number, sim: Simulation) {
+    update(s: number, tier: number, time: number, sim: RaceView) {
       reflection.value = tier;
       playerS.value = road.wrap(s);
       if (petals) {
@@ -495,11 +495,14 @@ export function coast(road: Road, id: number, art: Artwork) {
       }
       const posArr = bikeLightPos.value;
       const attrArr = bikeLightAttr.value;
-      const limit = sim.solo || tier === 0 ? 1 : RIDERS;
+      const view = sim.viewSlot;
+      const onlyView = sim.solo || tier === 0;
       let lights = 0;
-      for (let i = 0; i < limit; i++) {
+      for (let i = 0; i < RIDERS; i++) {
+        if (onlyView && i !== view) continue;
+        if (!sim.activeSlots[i]) continue;
         const base = HEADER + i * STRIDE;
-        if (sim.now[base + Field.Finish]) continue;
+        if (!sim.isOnline && sim.now[base + Field.Finish]) continue;
         const dist = sim.value(Field.Distance, i);
         const deltaS = road.delta(s, dist);
         if (deltaS < -35 || deltaS > 165) continue;
@@ -513,7 +516,7 @@ export function coast(road: Road, id: number, art: Artwork) {
           sim.prev[base + Field.Speed] - sim.now[base + Field.Speed] > 0.12
             ? 1
             : 0;
-        const headlightStrength = crash ? 0.15 : i === 0 ? 1 : 0.72;
+        const headlightStrength = crash ? 0.15 : i === view ? 1 : 0.72;
         // Height and crash attenuation are constant across every road pixel.
         const fade = Math.exp(-height * 0.45);
         const contact = Math.exp(-height * 1.45) * (1 - 0.45 * crash);
