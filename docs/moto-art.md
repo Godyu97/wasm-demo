@@ -19,35 +19,37 @@
 
 ## 从素材到游戏
 
-[public/moto](../public/moto) 中共 11 张 WebP，合计 1,917,192 字节（约 1.83 MiB），这是压缩文件体积。运行时由本站提供，游戏无需连接素材站或生成服务。
+[assets/moto](../assets/moto) 中共 13 张 WebP，合计 3,002,638 字节（约 2.86 MiB），这是压缩文件体积。运行时由本站提供，游戏无需连接素材站或生成服务。
 
 | 文件 | 宽 × 高 | 来源与署名 | 用途 |
 | --- | --- | --- | --- |
-| [harbour.webp](../public/moto/harbour.webp) | 1774 × 887 | 内置 ImageGen 原创生成 | 窗外港湾，雨、窗框与倒影单独渲染 |
-| [facades.webp](../public/moto/facades.webp) | 1254 × 1254 | 内置 ImageGen 原创生成 | 四种建筑立面的图集 |
-| [asphalt.webp](../public/moto/asphalt.webp) · [asphalt-normal.webp](../public/moto/asphalt-normal.webp) | 1024² · 768² | [Asphalt 01](https://polyhaven.com/a/asphalt_01) · Charlotte Baglioni、Dario Barresi | 沥青颜色和骨料起伏 |
-| [cliff.webp](../public/moto/cliff.webp) · [cliff-normal.webp](../public/moto/cliff-normal.webp) | 1024² · 768² | [Cliff Side](https://polyhaven.com/a/cliff_side) · Dario Barresi、James Ray Cock、Jenelle van Heerden | 沿海岩壁颜色和法线 |
-| [concrete.webp](../public/moto/concrete.webp) · [concrete-normal.webp](../public/moto/concrete-normal.webp) | 1024² · 768² | [Garage Floor](https://polyhaven.com/a/garage_floor) · Jenelle van Heerden | 车库地面磨损和倒影偏移 |
-| [leather-normal.webp](../public/moto/leather-normal.webp) | 512² | [Leather Red 02](https://polyhaven.com/a/leather_red_02) · Rob Tuytel | 骑行服皮革，只取法线，颜色随涂装变化 |
-| [sunset.webp](../public/moto/sunset.webp) | 3072 × 1536 | [Kloppenheim 06 (Pure Sky)](https://polyhaven.com/a/kloppenheim_06_puresky) · Greg Zaal、Jarod Guest | 全景云层，着色器重映射为暮色 |
-| [moon.webp](../public/moto/moon.webp) | 1024 × 512 | [CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/) · Ernie Wright，NASA’s Scientific Visualization Studio | 轨道月球表面颜色 |
+| [harbour.webp](../assets/moto/harbour.webp) | 1774 × 887 | 内置 ImageGen 原创生成 | 窗外港湾，雨、窗框与倒影单独渲染 |
+| [facades.webp](../assets/moto/facades.webp) | 1254 × 1254 | 内置 ImageGen 原创生成 | 四种建筑立面的图集 |
+| [asphalt.webp](../assets/moto/asphalt.webp) · [asphalt-normal.webp](../assets/moto/asphalt-normal.webp) | 1024² · 768² | [Asphalt 01](https://polyhaven.com/a/asphalt_01) · Charlotte Baglioni、Dario Barresi | 沥青颜色和骨料起伏 |
+| [cliff.webp](../assets/moto/cliff.webp) · [cliff-normal.webp](../assets/moto/cliff-normal.webp) | 1024² · 768² | [Cliff Side](https://polyhaven.com/a/cliff_side) · Dario Barresi、James Ray Cock、Jenelle van Heerden | 沿海岩壁颜色和法线 |
+| [concrete.webp](../assets/moto/concrete.webp) · [concrete-normal.webp](../assets/moto/concrete-normal.webp) | 1024² · 768² | [Garage Floor](https://polyhaven.com/a/garage_floor) · Jenelle van Heerden | 车库地面磨损和倒影偏移 |
+| [leather-normal.webp](../assets/moto/leather-normal.webp) | 512² | [Leather Red 02](https://polyhaven.com/a/leather_red_02) · Rob Tuytel | 骑行服皮革，只取法线，颜色随涂装变化 |
+| [sunset.webp](../assets/moto/sunset.webp) | 3072 × 1536 | [Kloppenheim 06 (Pure Sky)](https://polyhaven.com/a/kloppenheim_06_puresky) · Greg Zaal、Jarod Guest | 全景云层，着色器重映射为暮色 |
+| [moon.webp](../assets/moto/moon.webp) | 1024 × 512 | [CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/) · Ernie Wright，NASA’s Scientific Visualization Studio | 轨道月球表面颜色 |
+| [worlds.webp](../assets/moto/worlds.webp) | 1672 × 941 | 内置 ImageGen 原创生成 | 富士山、漓江、上海和纽约四条赛道全景 |
+| [classics.webp](../assets/moto/classics.webp) | 1254 × 1254 | 内置 ImageGen 原创生成 | 三条经典赛道的选图卡 |
 
 Poly Haven 的五组资源采用 [CC0](https://polyhaven.com/en/license)。地表与皮革取自 1K JPG 的 Diffuse 或 OpenGL 法线通道，天空取自已做色调映射的 8K JPG。月面取自 [LROC 2K 颜色图](https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a004700/a004720/lroc_color_2k.jpg)，数据来源为 LRO / LROC WAC Mosaic，NASA/GSFC/Arizona State University。该图单独遵循 [NASA 媒体使用指引](https://www.nasa.gov/nasa-brand-center/images-and-media/)，本项目与 NASA 无背书关系。
 
 ### 制作与替换
 
-1. 先按镜头用途选图。车库远景使用 2:1 图像，建筑图集为四个等宽的竖条，月面和天空使用 2:1 经纬展开图。替换天空时在 [horizon.ts](../src/game/render/horizon.ts) 校对太阳横向位置与海面反光。将原图缩放、转码为表中尺寸，保留原始宽高比以及法线方向。
-2. [art.ts](../src/game/render/art.ts) 将颜色图标记为 sRGB，法线、粗糙度这类数据图保持线性数据。新增文件需补充加载列表和失败时的色块。[Viewport.tsx](../src/game/Viewport.tsx) 先准备车库三张图，再预加载当前赛道。单个画布复用已解码图像，场景切换时释放各自的 GPU 资源。
-3. [bodywork.ts](../src/game/render/bodywork.ts) 和 [motorcycle.ts](../src/game/render/motorcycle.ts) 负责三维车体。[livery.ts](../src/game/render/livery.ts) 通过 Canvas 绘制随配色变化的车贴、编织纹、胎纹和制动盘。调整车贴时分别检查左右两侧的 UV 和文字方向。
-4. [asphalt.ts](../src/game/render/asphalt.ts) 在独立的 512² 贴图中用红、绿、蓝通道分别保存磨损、粗糙度、车道漆。细颗粒纹理可以重复铺设，车道线和转向标的位置独立于照片。高画质额外计算车辆附近的灯光和阴影。
-5. [garage.ts](../src/game/render/garage.ts) 处理展车和地面反射。[architecture.ts](../src/game/render/architecture.ts) 与 [coast.ts](../src/game/render/coast.ts) 负责塔楼、灯环和路边造景。换图后依次测试车库换色与旋转、三赛道起跑和返回菜单。在浏览器拦截 `/moto/*.webp` 可检查加载失败时的基础色、平坦法线与车道线。
+1. 先按镜头用途选图。车库远景使用 2:1 图像，建筑图集为四个等宽的竖条，月面和天空使用 2:1 经纬展开图。替换天空时在 [horizon.ts](../apps/web/src/game/render/horizon.ts) 校对太阳横向位置与海面反光。将原图缩放、转码为表中尺寸，保留原始宽高比以及法线方向。
+2. [art.ts](../apps/web/src/game/render/art.ts) 将颜色图标记为 sRGB，法线、粗糙度这类数据图保持线性数据。新增文件需补充加载列表和失败时的色块。[Viewport.tsx](../apps/web/src/game/Viewport.tsx) 先准备车库三张图，再预加载当前赛道。单个画布复用已解码图像，场景切换时释放各自的 GPU 资源。
+3. [bodywork.ts](../apps/web/src/game/render/bodywork.ts) 和 [motorcycle.ts](../apps/web/src/game/render/motorcycle.ts) 负责三维车体。[livery.ts](../apps/web/src/game/render/livery.ts) 通过 Canvas 绘制随配色变化的车贴、编织纹、胎纹和制动盘。调整车贴时分别检查左右两侧的 UV 和文字方向。
+4. [asphalt.ts](../apps/web/src/game/render/asphalt.ts) 在独立的 512² 贴图中用红、绿、蓝通道分别保存磨损、粗糙度、车道漆。细颗粒纹理可以重复铺设，车道线和转向标的位置独立于照片。高画质额外计算车辆附近的灯光和阴影。
+5. [garage.ts](../apps/web/src/game/render/garage.ts) 处理展车和地面反射。[architecture.ts](../apps/web/src/game/render/architecture.ts) 与 [coast.ts](../apps/web/src/game/render/coast.ts) 负责塔楼、灯环和路边造景。换图后依次测试车库换色与旋转、三赛道起跑和返回菜单。在浏览器拦截 `/moto/*.webp` 可检查加载失败时的基础色、平坦法线与车道线。
 
 ## 骑行镜头与特效
 
-- **速度感。** [追车镜头](../src/game/render/chase.ts) 随速度降低机位、拉宽视场。将前方 27 米的道路投影到屏幕上，作为[速度线和边缘模糊](../src/game/render/effects.ts)的汇聚点。骑手周围保留清晰区域，路肩的三联标线提供固定距离参照。
+- **速度感。** [追车镜头](../apps/web/src/game/render/chase.ts) 随速度降低机位、拉宽视场。将前方 27 米的道路投影到屏幕上，作为[速度线和边缘模糊](../apps/web/src/game/render/effects.ts)的汇聚点。骑手周围保留清晰区域，路肩的三联标线提供固定距离参照。
 - **压弯。** 采样前方两处赛道曲率，提前转向弯内。镜头横移、倾斜和回正分开做阻尼，常规倾斜限制在约 12°。腾空时镜头跟随部分高度，落地回弹取决于本次离地峰值。
 - **氮气。** 点火时短暂拉远，随后保持宽视场。白色焰芯、青蓝外焰、尾迹和路面反光从左右排气口展开，骑手同时压低身体。松开氮气后，视场与尾迹逐渐复原。
-- **碰撞。** [粒子系统](../src/game/render/impact.ts) 区分擦车、出击、受击、撞墙和摔车。剐蹭信号来自 Rust 接触判定，同一对车持续挤压只触发一次。撞墙时使用护栏方向发射火花，摔车时镜头拉远，碎片受重力影响并在地面弹跳。
+- **碰撞。** [粒子系统](../apps/web/src/game/render/impact.ts) 区分擦车、出击、受击、撞墙和摔车。剐蹭信号来自 Rust 接触判定，同一对车持续挤压只触发一次。撞墙时使用护栏方向发射火花，摔车时镜头拉远，碎片受重力影响并在地面弹跳。
 
 镜头、粒子和尾迹共享模拟时间。暂停时画面停住，重新开赛会清除上一次比赛的状态。启用系统的「减少动态效果」可降低倾斜、震动、速度线和边缘模糊的强度。画质等级控制速度线和粒子数量。
 
@@ -91,7 +93,7 @@ Exactly four tall narrow contiguous wall texture samples side by side, equal wid
 
 ## World route art
 
-The built-in ImageGen tool generated two original texture atlases, encoded as WebP. Both clients use the full atlases with texture coordinates. The horizontal split of `public/moto/worlds.webp` is at 50%. The top two panoramas are Fuji and Guilin, the bottom two are Shanghai and New York. `public/moto/classics.webp` contains the three original circuits in vertical order for destination selection.
+The built-in ImageGen tool generated two original texture atlases, encoded as WebP. Both clients use the full atlases with texture coordinates. The horizontal split of `assets/moto/worlds.webp` is at 50%. The top two panoramas are Fuji and Guilin, the bottom two are Shanghai and New York. `assets/moto/classics.webp` contains the three original circuits in vertical order for destination selection.
 
 ### Generation prompt for worlds.webp
 

@@ -4,14 +4,14 @@ Next.js App Router、TypeScript 和 Tailwind CSS 构建的浏览器端实验室�
 
 ## 快速运行
 
-推荐 Node.js 24 和 pnpm 12.14.0。使用支持 WebAssembly 的现代浏览器，3D 页面还需要 WebGL 2。仓库已提交 `src/wasm/`，只运行前端时可以直接执行以下命令。
+推荐 Node.js 24 和 pnpm 12.14.0。使用支持 WebAssembly 的现代浏览器，3D 页面还需要 WebGL 2。仓库已提交 `apps/web/src/generated/lab/`，只运行前端时可以直接执行以下命令。
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-开发和生产服务均监听 `0.0.0.0`，默认端口为 3456。本机访问 [localhost:3456/lab](http://localhost:3456/lab)。同一局域网内可通过主机 IP 访问。端口占用时，可用 `pnpm dev --port 3457` 或 `pnpm start --port 3457` 指定其他端口。
+开发和生产服务均监听 `127.0.0.1`，默认端口为 3456。本机访问 [localhost:3456/lab](http://localhost:3456/lab)。端口占用时，可用 `pnpm dev --port 3460` 或 `pnpm start --port 3460` 指定其他端口。
 
 ## 重建 Wasm
 
@@ -23,7 +23,7 @@ cargo install wasm-pack --locked
 pnpm run build:lab
 ```
 
-图片、物理和战斗算法位于 `rust-core/src/`，与 [Android 应用](android.md) 共享。`rust-wasm/src/` 负责浏览器绑定。修改任一目录后重新执行 `pnpm run build:lab`。脚本使用 `wasm-pack build rust-wasm --target web --out-dir ../src/wasm`，自动移除生成目录内的 `.gitignore`。请将 Rust 源码和更新后的前端绑定、类型声明及二进制文件一同提交。
+图片、物理和战斗算法位于 `crates/core/src/`，与 [Android 应用](android.md) 共享。`crates/bindings-wasm/src/` 负责浏览器绑定。修改任一目录后重新执行 `pnpm run build:lab`。脚本从 `crates/bindings-wasm/` 使用 `wasm-lab` 编译配置，输出到 `apps/web/src/generated/lab/`。请将 Rust 源码和更新后的前端绑定、类型声明及二进制文件一同提交。
 
 ## 功能
 
@@ -45,13 +45,13 @@ pnpm run build:lab
 
 ## 实现与验证
 
-`src/lib/wasm.ts` 缓存初始化 Promise，客户端在挂载或交互时加载，失败可重试。`src/components/PhysicsDemo.tsx` 通过 Three.js 渲染，以 1/60 秒固定步长推进 Rapier3D，每帧按创建顺序读取一次位姿数组。每个刚体占用七个浮点数，依次为位置和四元数（x, y, z, qx, qy, qz, qw）。切换到媒体压缩页会停止动画并释放 3D 资源。
+`apps/web/src/lib/wasm.ts` 缓存初始化 Promise，客户端在挂载或交互时加载，失败可重试。`apps/web/src/components/PhysicsDemo.tsx` 通过 Three.js 渲染，以 1/60 秒固定步长推进 Rapier3D，每帧按创建顺序读取一次位姿数组。每个刚体占用七个浮点数，依次为位置和四元数（x, y, z, qx, qy, qz, qw）。切换到媒体压缩页会停止动画并释放 3D 资源。
 
 ```bash
-cargo test --manifest-path rust-core/Cargo.toml
+cargo test -p lab-core
 pnpm run build:lab
 pnpm test:lab
-pnpm exec tsc --noEmit
+pnpm --filter @wasm-demo/web exec tsc --noEmit
 pnpm run lint
 pnpm run build
 pnpm start

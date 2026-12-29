@@ -1,3 +1,11 @@
+packages:
+  - apps/web
+
+# Root Node tests import the same Three.js and Mediabunny instances as the app.
+publicHoistPattern:
+  - three
+  - mediabunny
+
 minimumReleaseAgeExclude:
   - '@next/env@16.5.2'
   - '@next/eslint-plugin-next@16.5.2'

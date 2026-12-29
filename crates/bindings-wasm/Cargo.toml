@@ -1,0 +1,12 @@
+[package]
+name = "rust-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wasm-bindgen.workspace = true
+lab-core.workspace = true
+
+[lib]
+crate-type = ["cdylib"]

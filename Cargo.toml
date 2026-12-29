@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/engine",
+    "crates/server",
+    "crates/bindings-wasm",
+    "crates/bindings-android",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+lab-core = { path = "crates/core" }
+rust-engine = { path = "crates/engine" }
+serde = { version = "1", features = ["derive"] }
+wasm-bindgen = "0.2.130"
+
+# Keep the two WebAssembly builds independently tuned for speed and size.
+[profile.wasm-engine]
+inherits = "release"
+lto = true
+codegen-units = 1
+
+[profile.wasm-lab]
+inherits = "release"
+opt-level = "z"
+lto = true
+
+[profile.android-debug]
+inherits = "dev"
+opt-level = 2
+
+[profile.android-release]
+inherits = "release"
+lto = "thin"
+strip = "debuginfo"

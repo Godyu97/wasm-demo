@@ -37,10 +37,10 @@ const {
   reconstructWorldPose,
   resolveServerUrls,
   sanitizeNickname,
-} = await import("../src/game/net/protocol.ts");
-const { RemoteSimulation } = await import("../src/game/net/remoteSim.ts");
+} = await import("../apps/web/src/game/net/protocol.ts");
+const { RemoteSimulation } = await import("../apps/web/src/game/net/remoteSim.ts");
 const { Control, Field: F, HEADER, RIDERS, Road, STRIDE, Signal } = await import(
-  "../src/game/types.ts"
+  "../apps/web/src/game/types.ts"
 );
 
 function makeStraightRoad(length = 1000, width = 7) {

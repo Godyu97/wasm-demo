@@ -1,0 +1,22 @@
+[package]
+name = "rust-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "bindgen"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+[dependencies]
+lab-core.workspace = true
+rust-engine.workspace = true
+uniffi = "0.30"
+thiserror = "2"

@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initSync, Race } from "../src/engine/rust_engine.js";
+import { initSync, Race } from "../apps/web/src/generated/engine/rust_engine.js";
 
-const bytes = readFileSync(new URL("../src/engine/rust_engine_bg.wasm", import.meta.url));
+const bytes = readFileSync(new URL("../apps/web/src/generated/engine/rust_engine_bg.wasm", import.meta.url));
 const { memory } = initSync({ module: bytes });
 const HEADER = 8,
   RIDERS = 8,

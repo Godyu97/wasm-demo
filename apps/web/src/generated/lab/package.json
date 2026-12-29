@@ -1,0 +1,16 @@
+{
+  "name": "rust-wasm",
+  "type": "module",
+  "version": "0.1.0",
+  "license": "MIT",
+  "files": [
+    "rust_wasm_bg.wasm",
+    "rust_wasm.js",
+    "rust_wasm.d.ts"
+  ],
+  "main": "rust_wasm.js",
+  "types": "rust_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

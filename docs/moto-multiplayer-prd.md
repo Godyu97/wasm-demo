@@ -2,7 +2,7 @@
 
 > **状态**：已确认  
 > **日期**：2026-12-29  
-> **适用范围**：`/moto`（MotoRush — Neon Overdrive）Web 端、Android 原生端（`android/`）及配套联机服务端 `rust-server/`（统一平台无关协议，Web 与 Android 跨端同房联机）
+> **适用范围**：`/moto`（MotoRush — Neon Overdrive）Web 端、Android 原生端（`apps/android/`）及配套联机服务端 `crates/server/`（统一平台无关协议，Web 与 Android 跨端同房联机）
 
 ---
 
@@ -23,13 +23,13 @@
 
 - 不做账号系统、好友列表、全局匹配排位（Matchmaking）、ELO 天梯与持久化战绩库。
 - 不做语音/文字公屏聊天（后续 P2 可考虑预设快捷表情/短语）。
-- 本期同步交付 Web `/moto` 端与 Android 原生客户端（共用同一套 `rust-server/` 协议与 TLS 接入 `https://fedora.local:3457`，支持 Web 与 Android 跨端同房对战）。
+- 本期同步交付 Web `/moto` 端与 Android 原生客户端（共用同一套 `crates/server/` 协议与 TLS 接入 `https://fedora.local:3457`，支持 Web 与 Android 跨端同房对战）。
 
 ### 1.3 已确认决策
 
 | 决策项 | 已确认方案 |
 | --- | --- |
-| **服务端技术栈** | 新增 **Rust（`axum` + WebSocket）服务端**（`rust-server/`），直接依赖并复用 `rust-engine`，保证物理与规则 100% 一致、低资源占用与高性能。 |
+| **服务端技术栈** | 新增 **Rust（`axum` + WebSocket）服务端**（`crates/server/`），直接依赖并复用 `rust-engine`，保证物理与规则 100% 一致、低资源占用与高性能。 |
 | **不满 8 人开局策略** | **最少 2 名真人即可开赛**（开发/测试环境变量可放宽为 1 人开赛以便调试）；大厅提供房主开关 **「AI 补位（开/关）」**，开启时自动使用个性 AI 补足至 8 车。 |
 | **局中观战 / 中途加入** | MVP 阶段**禁止中途加入正在进行的比赛**（提示等待本局返回大厅后再加入）；局中观战席作为 P1（M4）演进项。 |
 | **房间 Key 形态** | **6 位去混淆大写字母数字字符集**（`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`，排除 `0/O/1/I/L`）+ 可分享邀请链接 `/moto?room=<KEY>`。 |
@@ -40,20 +40,20 @@
 
 ### 2.1 代码库现有基础
 
-- **引擎天然是 8 人定长槽位**：[rust-engine/src/lib.rs](../rust-engine/src/lib.rs#L17-L23) 中已固定 `const N: usize = 8`、`const DT: f32 = 1. / 120.`（120Hz 固定步长），整场快照仅 `SIZE = 432` 个 `f32`（原始 1,728 字节）。
-- **引擎已是纯 Rust `rlib`，服务端可直接复用**：[rust-engine/Cargo.toml](../rust-engine/Cargo.toml#L7-L11) 声明了 `crate-type = ["cdylib", "rlib"]`，`wasm-bindgen` 仅在 `wasm32` 目标生效，服务端直接依赖即可实现前后端 100% 同一套物理、赛道、碰撞、近战与道具逻辑，零规则漂移。
-- **玩法与多端交互基础齐备**：7 条赛道、3 套调校、4 种武器、4 种道具、中英双语、桌面/触控/手柄适配均已存在，见 [src/game/progress.ts](../src/game/progress.ts#L1-L72)、[src/game/menus.tsx](../src/game/menus.tsx)、[src/game/Hud.tsx](../src/game/Hud.tsx)。
+- **引擎天然是 8 人定长槽位**：[crates/engine/src/lib.rs](../crates/engine/src/lib.rs#L17-L23) 中已固定 `const N: usize = 8`、`const DT: f32 = 1. / 120.`（120Hz 固定步长），整场快照仅 `SIZE = 432` 个 `f32`（原始 1,728 字节）。
+- **引擎已是纯 Rust `rlib`，服务端可直接复用**：[crates/engine/Cargo.toml](../crates/engine/Cargo.toml#L7-L11) 声明了 `crate-type = ["cdylib", "rlib"]`，`wasm-bindgen` 仅在 `wasm32` 目标生效，服务端直接依赖即可实现前后端 100% 同一套物理、赛道、碰撞、近战与道具逻辑，零规则漂移。
+- **玩法与多端交互基础齐备**：7 条赛道、3 套调校、4 种武器、4 种道具、中英双语、桌面/触控/手柄适配均已存在，见 [apps/web/src/game/progress.ts](../apps/web/src/game/progress.ts#L1-L72)、[apps/web/src/game/menus.tsx](../apps/web/src/game/menus.tsx)、[apps/web/src/game/Hud.tsx](../apps/web/src/game/Hud.tsx)。
 
 ### 2.2 当前单机假设与必改项
 
 | 模块 | 当前单机假设 | 多人化改造需求 |
 | --- | --- | --- |
-| **玩家索引** | 引擎 [lib.rs](../rust-engine/src/lib.rs#L406-L445) 与渲染 [scene.ts](../src/game/render/scene.ts#L28-L163)、[chase.ts](../src/game/render/chase.ts#L45-L60)、[instruments.tsx](../src/game/instruments.tsx#L250-L430) 均写死本地玩家为 `bikes[0]` | 服务端支持 8 个槽位各自绑定「真人 / AI / 空位」；客户端按 `localSlot` 映射视角、HUD 与涂装 |
-| **发车格** | [physics.rs](../rust-engine/src/physics.rs#L74-L86) 中 `Bike::grid` 将玩家放在 `s=0`，7 号 AI 领先 40 米 | 多人对战改为公平的 2×4 错位发车格（前后总跨度约 10–14 米），首局随机，后续按上局倒序排位 |
-| **战斗对称性** | [lib.rs](../rust-engine/src/lib.rs#L533-L570) 仅允许 `i == 0` 触发拳击拼刀、全额伤害（对手 0.68 倍）、击倒赏金，且 AI 仅围绕 `bikes[0]` 做橡皮筋追赶 | 所有真人槽位使用完全对称的伤害、招架拼刀、击倒赏金与心流/挑战计数；AI 补位时移除针对单人的不公平橡皮筋 |
-| **命中顿帧** | [lib.rs](../rust-engine/src/lib.rs#L334-L348) 中 `self.freeze` 会冻结整个物理世界 25–60ms | 多人模式下禁止冻结全局仿真时钟，改为仅在涉事双方客户端做局部视觉震屏/特效或受击硬直 |
-| **完赛判定** | [lib.rs](../rust-engine/src/lib.rs#L339) 一旦 `bikes[0].finish > 0` 就停止仿真 | 改为全员完赛，或第 1 名冲线后启动 **DNF 倒计时（15 秒）** 统一结束本局 |
-| **暂停行为** | [session.ts](../src/game/session.ts#L314-L426) 按 `Esc`/`P` 或页面 `blur` 会暂停物理 | 在线对局**不可暂停世界**：打开菜单只叠加半透明浮层（声音/设置/退出房间），切后台短暂保持巡航或交由断线托管 |
+| **玩家索引** | 引擎 [lib.rs](../crates/engine/src/lib.rs#L406-L445) 与渲染 [scene.ts](../apps/web/src/game/render/scene.ts#L28-L163)、[chase.ts](../apps/web/src/game/render/chase.ts#L45-L60)、[instruments.tsx](../apps/web/src/game/instruments.tsx#L250-L430) 均写死本地玩家为 `bikes[0]` | 服务端支持 8 个槽位各自绑定「真人 / AI / 空位」；客户端按 `localSlot` 映射视角、HUD 与涂装 |
+| **发车格** | [physics.rs](../crates/engine/src/physics.rs#L74-L86) 中 `Bike::grid` 将玩家放在 `s=0`，7 号 AI 领先 40 米 | 多人对战改为公平的 2×4 错位发车格（前后总跨度约 10–14 米），首局随机，后续按上局倒序排位 |
+| **战斗对称性** | [lib.rs](../crates/engine/src/lib.rs#L533-L570) 仅允许 `i == 0` 触发拳击拼刀、全额伤害（对手 0.68 倍）、击倒赏金，且 AI 仅围绕 `bikes[0]` 做橡皮筋追赶 | 所有真人槽位使用完全对称的伤害、招架拼刀、击倒赏金与心流/挑战计数；AI 补位时移除针对单人的不公平橡皮筋 |
+| **命中顿帧** | [lib.rs](../crates/engine/src/lib.rs#L334-L348) 中 `self.freeze` 会冻结整个物理世界 25–60ms | 多人模式下禁止冻结全局仿真时钟，改为仅在涉事双方客户端做局部视觉震屏/特效或受击硬直 |
+| **完赛判定** | [lib.rs](../crates/engine/src/lib.rs#L339) 一旦 `bikes[0].finish > 0` 就停止仿真 | 改为全员完赛，或第 1 名冲线后启动 **DNF 倒计时（15 秒）** 统一结束本局 |
+| **暂停行为** | [session.ts](../apps/web/src/game/session.ts#L314-L426) 按 `Esc`/`P` 或页面 `blur` 会暂停物理 | 在线对局**不可暂停世界**：打开菜单只叠加半透明浮层（声音/设置/退出房间），切后台短暂保持巡航或交由断线托管 |
 
 ---
 
@@ -69,7 +69,7 @@
    - 大厅提供房主开关「AI 补位（开/关）」：开启时自动用现有个性 AI（Viper/Blaze/Nova 等）补足至 8 车，关闭时仅真人同场竞技。
 3. **联机同步形态：Rust 服务端权威仿真**
    - MotoRush 包含近身挥击、拼刀反制、推撞护栏击倒、公共道具箱争夺、油渍与 EMP 范围判定。纯转发（Relay）或 WebRTC P2P 会导致严重判定分叉与作弊漏洞。
-   - 由 `rust-server/` 统一以 120Hz 跑 `rust-engine` 权威模拟，20–30Hz 广播精简二进制快照，客户端插值远端车辆并对本地车辆做预测与平滑纠偏。
+   - 由 `crates/server/` 统一以 120Hz 跑 `rust-engine` 权威模拟，20–30Hz 广播精简二进制快照，客户端插值远端车辆并对本地车辆做预测与平滑纠偏。
 
 ---
 
@@ -103,7 +103,7 @@ stateDiagram-v2
 
 ### 5.1 入口与玩家身份
 
-1. **主菜单入口**：在 [src/game/menus.tsx](../src/game/menus.tsx#L53-L61) 主导航中新增 **「在线对战 / Online Room」** 入口（与快速比赛、锦标赛、计时挑战、车库并列）。
+1. **主菜单入口**：在 [apps/web/src/game/menus.tsx](../apps/web/src/game/menus.tsx#L53-L61) 主导航中新增 **「在线对战 / Online Room」** 入口（与快速比赛、锦标赛、计时挑战、车库并列）。
 2. **玩家昵称**：
    - 长度限制：1–16 字符（去除首尾空白，过滤控制字符与空白昵称）。
    - 默认生成随机代号（如 `Rider-4821`），持久化至 `localStorage`，可在进入联机弹窗或房间大厅内修改。
@@ -201,13 +201,13 @@ stateDiagram-v2
 
 ### 6.1 服务端技术栈
 
-在仓库新增独立 crate **`rust-server/`**（通过路径依赖引入 `../rust-engine`）：
+在仓库新增独立 crate **`crates/server/`**（通过工作区依赖引入 `rust-engine`）：
 
 - **语言与运行时**：Rust + `tokio` + `axum`（内置 WebSocket 与 HTTP 路由，编译产物单一二进制，内存占用极低）。
 - **核心收益**：
   - 100% 复用 `rust-engine` 物理、赛道、战斗、道具代码，无需用 TypeScript 重写或维护两份逻辑；
   - 单核即可稳定承载数十个并发 8 人满员房间（单房间 120Hz 物理步进仅需 <0.2ms CPU）；
-  - 开发期直接运行 `cargo run --manifest-path rust-server/Cargo.toml`，前端通过环境变量 `NEXT_PUBLIC_MOTO_WS_URL` 连接（默认 `ws://127.0.0.1:3457`）。
+  - 开发期直接运行 `cargo run -p rust-server`，前端通过环境变量 `NEXT_PUBLIC_MOTO_WS_URL` 连接（默认 `ws://127.0.0.1:3457`）。
 
 ### 6.2 通信协议设计
 
@@ -233,13 +233,13 @@ stateDiagram-v2
 
 ### 6.4 代码模块改动边界
 
-- **`rust-engine/`**：
+- **`crates/engine/`**：
   - 新增 `MultiplayerRace`（或扩展核心步进支持 `slot_modes: [SlotMode; N]`：Human / AI / Empty、每槽位独立 `Input` / `Challenge` / `laps` / `stats` / `tune`、对称战斗与公平发车格、去除全局 `freeze` 阻塞），同时**保持现有单机 WASM 导出 API 100% 向后兼容**（`pnpm test:engine`、`pnpm test:wasm` 全部继续通过）。
-- **`src/game/`**：
-  - 新增 `src/game/net/`（WS 客户端、二进制编解码、时钟同步、插值/预测缓冲、房间状态管理）。
+- **`apps/web/src/game/`**：
+  - 新增 `apps/web/src/game/net/`（WS 客户端、二进制编解码、时钟同步、插值/预测缓冲、房间状态管理）。
   - 抽象 `Simulation` 读取接口（或新增 `RemoteSimulation` 适配），让 `render/scene.ts`、`render/chase.ts`、`instruments.tsx`、`audio.ts` 支持按 `localSlot` 渲染玩家车，以及按房间元数据渲染每位玩家的昵称与涂装。
-  - [src/game/session.ts](../src/game/session.ts) 与 [src/game/menus.tsx](../src/game/menus.tsx)：新增 `online_entry`、`lobby`、`online_racing`、`online_finished` 等模式及房间大厅 UI，保留原有单机模式与本地存档结构不变。
-- **`rust-server/`（新增目录）**：
+  - [apps/web/src/game/session.ts](../apps/web/src/game/session.ts) 与 [apps/web/src/game/menus.tsx](../apps/web/src/game/menus.tsx)：新增 `online_entry`、`lobby`、`online_racing`、`online_finished` 等模式及房间大厅 UI，保留原有单机模式与本地存档结构不变。
+- **`crates/server/`（新增目录）**：
   - 独立的房间管理器、Room Key 生成器、WS 会话管理、120Hz 房间 Tick 循环、协议编解码与限流器。
 
 ---

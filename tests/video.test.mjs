@@ -13,8 +13,8 @@ import {
   videoBitrate,
   videoSize,
   videoTarget,
-} from "../src/app/lab/video.ts";
-import { tryVideoCodecs } from "../src/app/lab/video-codecs.ts";
+} from "../apps/web/src/app/lab/video.ts";
+import { tryVideoCodecs } from "../apps/web/src/app/lab/video-codecs.ts";
 
 const hardware = "prefer-hardware";
 const software = "prefer-software";

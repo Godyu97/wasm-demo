@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initSync, compress_image, Arena, PhysicsWorld } from "../src/wasm/rust_wasm.js";
+import { initSync, compress_image, Arena, PhysicsWorld } from "../apps/web/src/generated/lab/rust_wasm.js";
 
 const read = (name) => readFileSync(new URL(name, import.meta.url));
-initSync({ module: read("../src/wasm/rust_wasm_bg.wasm") });
+initSync({ module: read("../apps/web/src/generated/lab/rust_wasm_bg.wasm") });
 
 test("lab JPEG output matches the Android fixtures", () => {
   for (const line of read("media/jpeg.sha256").toString().trim().split("\n")) {

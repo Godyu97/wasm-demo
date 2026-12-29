@@ -28,23 +28,31 @@ Pause to inspect the speed trace, peak speed, completed laps, gates, passes and 
 
 ## Android
 
-Open [android/](android/) in Android Studio or run `android/gradlew -p android assembleDebug` after installing the [Rust targets and Android tools](docs/android.md). Rust Arcade includes image and video compression, a Rapier sandbox, Arena and MotoRush. The Android build generates native libraries and Kotlin bindings without Node.js.
+Open [apps/android/](apps/android/) in Android Studio or run `apps/android/gradlew -p apps/android assembleDebug` (also available as `pnpm android:debug`) after installing the [Rust targets and Android tools](docs/android.md). Rust Arcade includes image and video compression, a Rapier sandbox, Arena and MotoRush. The Android build generates native libraries and Kotlin bindings without Node.js.
 
 ## Run locally
 
-Use a current browser with WebGL 2, WebAssembly and Web Audio. Development was tested with Node 24, stable Rust, the wasm32 target and wasm-pack. Install dependencies once from the repository root.
+Use a current browser with WebGL 2, WebAssembly and Web Audio. Run commands from the repository root with Node 24 and pnpm 12.14.0. Both WASM modules are checked in, so frontend-only development needs just two commands.
 
 ```sh
 pnpm install --frozen-lockfile
-rustup target add wasm32-unknown-unknown
-cargo install wasm-pack --locked
+pnpm dev
 ```
+
+Open the [module menu](http://127.0.0.1:3456/) or go directly to [MotoRush](http://127.0.0.1:3456/moto). The root scripts forward Web commands to `@wasm-demo/web`. Put Next.js environment files in `apps/web/`.
+
+For Rust changes, install stable Rust and the WebAssembly tools once, then rebuild the affected modules.
 
 ```sh
-pnpm build:wasm && pnpm dev
+rustup target add wasm32-unknown-unknown
+cargo install wasm-pack --locked
+pnpm build:wasm  # crates/engine → apps/web/src/generated/engine
+pnpm build:lab   # crates/core + crates/bindings-wasm → apps/web/src/generated/lab
 ```
 
-Open the [module menu](http://127.0.0.1:3456/) or go directly to [MotoRush](http://127.0.0.1:3456/moto). Rebuild the WASM module after changing the Rust sources. The generated bindings and binary are included in `src/engine`, so a frontend-only session can start with `pnpm dev`.
+Commit the regenerated binaries, JavaScript and type declarations with the source changes. The two wasm-pack commands use separate Cargo profiles. Their output paths are relative to the crate directories.
+
+For multiplayer, `pnpm gen:tls:moto` generates local certificates in `crates/server/certs/`. Run `pnpm dev:server` for the WebSocket server or `pnpm build:server` for the release binary. See [multiplayer setup](docs/moto-multiplayer-protocol.md#6-tls--lan-deployment-httpsfedoralocal3457).
 
 ## Controls
 
@@ -91,83 +99,55 @@ The chase camera looks into corners and banks with the rider. Nitro widens the v
 ## Project structure
 
 ```text
-.
-├── package.json
-├── pnpm-lock.yaml
-├── pnpm-workspace.yaml
-├── next.config.ts
-├── tsconfig.json
-├── eslint.config.mjs
+wasm-demo/
+├── apps/
+│   ├── web/                     @wasm-demo/web · Next.js App Router
+│   │   ├── src/
+│   │   │   ├── app/             Module menu, /moto, /lab and /arena
+│   │   │   ├── components/      Shared UI and physics demo
+│   │   │   ├── game/            Input, race lifecycle, HUD, audio and progression
+│   │   │   │   ├── net/         WebSocket client, protocol and remote simulation
+│   │   │   │   └── render/      Three.js scenes, bikes, tracks and effects
+│   │   │   ├── generated/       wasm-pack output for engine/ and lab/
+│   │   │   └── lib/wasm.ts      Lazy loader for Lab and Arena
+│   │   ├── public/              Web-only files and synchronized artwork
+│   │   ├── next.config.ts
+│   │   ├── tsconfig.json
+│   │   ├── eslint.config.mjs
+│   │   └── package.json         Web dependencies and Next.js scripts
+│   └── android/                  Kotlin, Compose, OpenGL ES and Gradle Wrapper
+├── crates/
+│   ├── core/                    lab-core · image compression, physics and Arena
+│   ├── engine/                  rust-engine · 120 Hz racing simulation and WASM API
+│   ├── server/                  rust-server · authoritative multiplayer and TLS
+│   ├── bindings-wasm/           rust-wasm · browser bindings for lab-core
+│   └── bindings-android/        rust-android · UniFFI bindings and generator
+├── assets/
+│   ├── svg/                     Shared illustrations
+│   └── moto/                    WebP textures and route atlases
+├── scripts/                     Asset sync, local certificates and profiling
+├── tests/                       Node tests and shared media fixtures
+├── docs/                        Platform guides, art credits, protocol and benchmarks
+├── openspec/                    Specs and changes
+├── .agents/                     Project skills
 ├── AGENTS.md
-├── README.md
-├── rust-engine/
-│   ├── Cargo.toml
-│   ├── Cargo.lock
-│   └── src/
-│       ├── lib.rs          Race clock, contacts, ranking and WASM ABI
-│       ├── track.rs        Closed Catmull–Rom circuit, distance and curvature
-│       ├── physics.rs      Steering, suspension pitch, tire slip and nitro
-│       ├── combat.rs       Move timing, directional hitboxes and damage
-│       ├── challenge.rs    Gate chains, drafting and slingshot passes
-│       ├── items.rs        Collectibles, oil and area effects
-│       ├── ai.rs           Passing, avoidance, attacks and pacing
-│       └── tests.rs        Native simulation tests
-├── src/
-│   ├── app/
-│   │   ├── page.tsx        Page metadata and game entry point
-│   │   ├── layout.tsx
-│   │   ├── globals.css
-│   │   ├── icon.svg
-│   │   ├── lab/            Existing WASM lab at /lab
-│   │   └── arena/          Existing arena at /arena
-│   ├── engine/             wasm-pack web output
-│   │   ├── package.json
-│   │   ├── rust_engine.js
-│   │   ├── rust_engine.d.ts
-│   │   ├── rust_engine_bg.wasm
-│   │   └── rust_engine_bg.wasm.d.ts
-│   ├── game/
-│   │   ├── Game.tsx        Client lifecycle and pointer input
-│   │   ├── simulation.ts   Typed memory views and pose interpolation
-│   │   ├── session.ts      Controls and race lifecycle
-│   │   ├── progress.ts     Cup scoring, medals, save validation and ghost playback
-│   │   ├── gamepad.ts      Menu navigation, analog steering and triggers
-│   │   ├── audio.ts        Oscillators, filters, noise and effects
-│   │   ├── Viewport.tsx    React Three Fiber canvas and post-processing
-│   │   ├── Hud.tsx         Loadout and touch controls
-│   │   ├── menus.tsx       Bilingual menus, garage and results
-│   │   ├── weapons.tsx     Weapon and pickup labels and icons
-│   │   ├── instruments.tsx Map, tags, telemetry and gauges
-│   │   ├── game.css        Responsive HUD styling
-│   │   └── render/
-│   │       ├── scene.ts    Race scene and animation clock
-│   │       ├── line.ts     Racing line, boost gates and ghost rendering
-│   │       ├── chase.ts    Bend preview, bank, boost and landing response
-│   │       ├── art.ts      Stage texture loading, decoded image cache and fallbacks
-│   │       ├── garage.ts   Showroom and holographic circuit preview
-│   │       ├── geometry.ts Mesh batching and resource disposal
-│   │       ├── horizon.ts  Sky, water and environment lighting
-│   │       ├── coast.ts    Track mesh, cliffs, palms, skyline and barriers
-│   │       ├── architecture.ts Facades, towers, signs and flight rings
-│   │       ├── finish.ts   Finish gantry and painted checkers
-│   │       ├── asphalt.ts  Road wear, normal and roughness maps
-│   │       ├── bodywork.ts Fairings, windscreen, lighting and tail
-│   │       ├── livery.ts   Paint graphics, carbon weave, tire and brake textures
-│   │       ├── motorcycle.ts
-│   │       ├── rider.ts    Helmet and articulated rider
-│   │       ├── impact.ts   Contact flashes, sparks, debris and tire spray
-│   │       └── effects.ts  Lens effects, airflow, pickups and trails
-│   ├── components/         Existing lab components
-│   ├── lib/                Existing lab loader
-│   └── wasm/               Existing lab WASM module
-├── tests/wasm.test.mjs
-├── tests/progress.test.mjs
-├── tests/moto-render.test.mjs
-├── docs/moto-art.md       Art direction, asset credits and generation prompts
-├── docs/wasm-lab.md
-├── public/moto/            Local WebP textures for the garage and races
-└── rust-wasm/              Existing lab Rust crate
+├── Cargo.toml                   Cargo workspace, shared dependencies and profiles
+├── Cargo.lock
+├── package.json                 Root development, build and test commands
+├── pnpm-workspace.yaml
+└── pnpm-lock.yaml
 ```
+
+### Shared assets
+
+Edit the originals in [assets/svg/](assets/svg/) and [assets/moto/](assets/moto/). Run `pnpm sync:assets`, then `pnpm sync:assets:check` to compare the platform copies with their sources without writing files.
+
+| Source | Web destination | Android destination |
+| --- | --- | --- |
+| `assets/svg/art_*.svg` | `apps/web/public/art/` | VectorDrawable XML in `apps/android/app/src/main/res/drawable/` |
+| `assets/moto/*.webp` | `apps/web/public/moto/` | `apps/android/app/src/main/assets/` |
+
+Commit the generated Android XML with SVG changes so Android Studio can build without Node.js. Git ignores the byte-for-byte copies. Web development and production builds refresh the Web files, and Gradle syncs textures before native builds. The Web URLs remain `/art/…` and `/moto/…`. Keep platform-specific files such as `apps/web/public/lab.svg` outside the managed file patterns.
 
 ## Simulation and rendering
 
@@ -184,7 +164,7 @@ The two alternating snapshots live in WASM linear memory. `state_ptr()` returns 
 | 264–407 | Thirty-six pickup records with distance, lateral offset, kind and respawn timer |
 | 408–431 | Eight oil records with distance, lateral offset and remaining lifetime |
 
-The bike field order is defined in `Field` in `src/game/simulation.ts` and written by `Race::write_state`. World positions use metres, speeds use metres per second, rotations use XYZW quaternions and timers use seconds. The renderer interpolates positions, slerps rotations, and uses discrete events from the newest snapshot. The road, AI, minimap and camera share the same table of 1,536 samples.
+The bike field order is defined by `Field` in `apps/web/src/game/types.ts` and written by `Race::write_state`. World positions use metres, speeds use metres per second, rotations use XYZW quaternions and timers use seconds. The renderer interpolates positions, slerps rotations, and uses discrete events from the newest snapshot. The road, AI, minimap and camera share the same table of 1,536 samples.
 
 The event mask includes `BumpLeft` (1024) and `BumpRight` (2048). They indicate the contact side on each bike when riders close at speed. Sustained contact emits once per pair until the riders separate. These cosmetic events leave health and hit-stop unchanged.
 
@@ -195,8 +175,11 @@ The bikes and circuits combine procedural geometry and Canvas graphics with loca
 ## Verification
 
 ```sh
-pnpm test:engine
+cargo test --workspace --locked
 pnpm build:wasm
+pnpm build:lab
+pnpm sync:assets
+pnpm sync:assets:check
 pnpm test:moto
 pnpm lint
 pnpm build
@@ -205,7 +188,7 @@ pnpm start
 
 The tests cover fixed-step consistency, short inputs, attack timing, hit-stop, items, recovery, contiguous memory views, unit quaternions and a winning race replay. They also check standing starts, analog inputs, vehicle setups, gate chains, drafting, solo and cup rules, save recovery, scoring, medals and ghost interpolation. The 120 Hz simulation rate is independent of the display rate.
 
-`pnpm test:moto` runs the WASM, progression and rendering tests, including partial GPU uploads, circular buffers and resolution changes. See [Moto measurements](docs/moto-performance.md) for the comparison and [Android verification](docs/android.md#摩托竞速回归检查) for the device checks.
+`pnpm test:moto` runs all Node tests in `tests/*.test.mjs`, including online racing, partial GPU uploads, asset sync, Lab and video. For focused checks, use `pnpm test:engine`, `pnpm test:server`, `pnpm test:wasm` or `pnpm test:lab`. Run `pnpm test:android` for native unit tests and lint. See [Moto measurements](docs/moto-performance.md) for the comparison and [Android verification](docs/android.md#摩托竞速回归检查) for the device checks.
 
 The previous lab and arena remain available at [the lab](http://127.0.0.1:3456/lab) and [the arena](http://127.0.0.1:3456/arena). Use `pnpm build:lab` to rebuild their separate module. See [WASM lab documentation](docs/wasm-lab.md).
 

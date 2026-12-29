@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/node_modules
+node_modules/
 /.pnp
 .pnp.*
 .yarn/*
@@ -11,14 +11,21 @@
 !.yarn/versions
 
 # testing
-/coverage
+/coverage/
+/apps/web/coverage/
 
 # next.js
 /.next/
-/out/
+/apps/web/.next/
+/apps/web/out/
 
 # production
-/build
+/apps/web/build/
+
+# Platform copies generated from assets/
+/apps/web/public/art/art_*.svg
+/apps/web/public/moto/*.webp
+/apps/android/app/src/main/assets/*.webp
 
 # misc
 .DS_Store
@@ -41,16 +48,13 @@ yarn-error.log*
 next-env.d.ts
 
 # Rust
-/rust-wasm/target/
-/rust-engine/target/
-/rust-core/target/
-/rust-android/target/
+/target/
 
 # Android
-/android/.gradle/
-/android/.kotlin/
-/android/.idea/
-/android/**/build/
-/android/local.properties
+/apps/android/.gradle/
+/apps/android/.kotlin/
+/apps/android/.idea/
+/apps/android/**/build/
+/apps/android/local.properties
 *.jks
 *.keystore
